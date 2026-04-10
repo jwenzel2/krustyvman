@@ -27,7 +27,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for NetworkObject {
-        const NAME: &'static str = "GrustyvmanNetworkObject";
+        const NAME: &'static str = "KrustyvmanNetworkObject";
         type Type = super::NetworkObject;
         type ParentType = glib::Object;
     }

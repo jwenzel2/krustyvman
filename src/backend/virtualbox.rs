@@ -338,7 +338,7 @@ pub fn convert_vbox_vm(
     let conn = get_conn(uri)?;
     let final_name = unique_vm_name(&conn, &params.target_name)?;
 
-    let tmp_dir = tempdir("grustyvman-vbox-convert")?;
+    let tmp_dir = tempdir("krustyvman-vbox-convert")?;
 
     // Step 1: Convert disk images in parallel via qemu-img
     progress(0.02, "Converting disk images...");

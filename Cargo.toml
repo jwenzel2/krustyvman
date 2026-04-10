@@ -2,8 +2,8 @@
 members = ["viewer"]
 
 [package]
-name = "grustyvman"
-version = "2.1.0"
+name = "krustyvman"
+version = "3.0.0"
 edition = "2021"
 
 [dependencies]

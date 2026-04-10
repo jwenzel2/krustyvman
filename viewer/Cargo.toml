@@ -1,6 +1,6 @@
 [package]
-name = "grustyvman-viewer"
-version = "1.6.0"
+name = "krustyvman-viewer"
+version = "3.0.0"
 edition = "2021"
 
 [dependencies]

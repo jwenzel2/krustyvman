@@ -17,7 +17,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for PoolRow {
-        const NAME: &'static str = "GrustyvmanPoolRow";
+        const NAME: &'static str = "KrustyvmanPoolRow";
         type Type = super::PoolRow;
         type ParentType = gtk::Box;
     }

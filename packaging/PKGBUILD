@@ -1,10 +1,10 @@
-# Maintainer: Jeremiah Wenzel <jeremiah@grustyvman>
-pkgname=grustyvman
-pkgver=2.1.0
+# Maintainer: Jeremiah Wenzel <jeremiah@krustyvman>
+pkgname=krustyvman
+pkgver=3.0.0
 pkgrel=1
 pkgdesc="GTK4/Libadwaita virtual machine manager for QEMU/KVM via libvirt"
 arch=('x86_64')
-url="https://github.com/jwenzel2/grustyvman"
+url="https://github.com/jwenzel2/krustyvman"
 license=('MIT')
 depends=('gtk4' 'libadwaita' 'libvirt' 'spice-gtk')
 makedepends=('rust' 'cargo' 'gcc' 'pkg-config' 'imagemagick')
@@ -20,19 +20,19 @@ build() {
 package() {
     cd "$pkgname-$pkgver"
 
-    install -Dm755 target/release/grustyvman \
-        "$pkgdir/usr/bin/grustyvman"
-    install -Dm755 target/release/grustyvman-viewer \
-        "$pkgdir/usr/bin/grustyvman-viewer"
+    install -Dm755 target/release/krustyvman \
+        "$pkgdir/usr/bin/krustyvman"
+    install -Dm755 target/release/krustyvman-viewer \
+        "$pkgdir/usr/bin/krustyvman-viewer"
 
-    install -Dm644 packaging/com.github.grustyvman.desktop \
-        "$pkgdir/usr/share/applications/com.github.grustyvman.desktop"
-    install -Dm644 packaging/grustyvman-viewer.desktop \
-        "$pkgdir/usr/share/applications/grustyvman-viewer.desktop"
+    install -Dm644 packaging/io.github.krustyvman.Krustyvman.desktop \
+        "$pkgdir/usr/share/applications/io.github.krustyvman.Krustyvman.desktop"
+    install -Dm644 packaging/io.github.krustyvman.KrustyvmanViewer.desktop \
+        "$pkgdir/usr/share/applications/io.github.krustyvman.KrustyvmanViewer.desktop"
 
     for size in 256 512; do
         install -dm755 "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps"
         magick icon.png -resize "${size}x${size}" \
-            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/grustyvman.png"
+            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/krustyvman.png"
     done
 }

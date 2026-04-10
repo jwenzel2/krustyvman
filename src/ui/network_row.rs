@@ -17,7 +17,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for NetworkRow {
-        const NAME: &'static str = "GrustyvmanNetworkRow";
+        const NAME: &'static str = "KrustyvmanNetworkRow";
         type Type = super::NetworkRow;
         type ParentType = gtk::Box;
     }

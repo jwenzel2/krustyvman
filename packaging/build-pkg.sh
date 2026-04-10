@@ -1,11 +1,11 @@
 #!/bin/bash
-# Build a binary Arch Linux package for grustyvman.
+# Build a binary Arch Linux package for krustyvman.
 # Run from anywhere; the script locates the repo root automatically.
 
 set -euo pipefail
 
-VERSION="2.1.0"
-NAME="grustyvman"
+VERSION="3.0.0"
+NAME="krustyvman"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${REPO_ROOT}/packaging/build"

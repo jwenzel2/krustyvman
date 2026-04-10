@@ -456,30 +456,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "grustyvman"
-version = "2.0.0"
-dependencies = [
- "async-channel",
- "env_logger",
- "gio",
- "glib",
- "gtk4",
- "libadwaita",
- "log",
- "quick-xml",
- "virt",
-]
-
-[[package]]
-name = "grustyvman-viewer"
-version = "1.5.0"
-dependencies = [
- "cc",
- "pkg-config",
- "virt",
-]
-
-[[package]]
 name = "gsk4"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -622,6 +598,30 @@ checksum = "8c942ebf8e95485ca0d52d97da7c5a2c387d0e7f0ba4c35e93bfcaee045955b3"
 dependencies = [
  "once_cell",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "krustyvman"
+version = "3.0.0"
+dependencies = [
+ "async-channel",
+ "env_logger",
+ "gio",
+ "glib",
+ "gtk4",
+ "libadwaita",
+ "log",
+ "quick-xml",
+ "virt",
+]
+
+[[package]]
+name = "krustyvman-viewer"
+version = "3.0.0"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "virt",
 ]
 
 [[package]]

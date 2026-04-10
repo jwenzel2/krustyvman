@@ -27,7 +27,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for VmObject {
-        const NAME: &'static str = "GrustyvmanVmObject";
+        const NAME: &'static str = "KrustyvmanVmObject";
         type Type = super::VmObject;
         type ParentType = glib::Object;
     }

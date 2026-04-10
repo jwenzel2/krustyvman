@@ -525,7 +525,7 @@ fn find_active_pool(
 
 /// Create a temporary directory under /var/tmp (survives reboots, more space than /tmp).
 fn tempdir() -> Result<PathBuf, std::io::Error> {
-    let name = format!("grustyvman-backup-{}", std::process::id());
+    let name = format!("krustyvman-backup-{}", std::process::id());
     let path = PathBuf::from("/var/tmp").join(name);
     std::fs::create_dir_all(&path)?;
     Ok(path)

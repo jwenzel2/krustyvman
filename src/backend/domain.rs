@@ -184,7 +184,7 @@ pub fn launch_console(uri: &str, uuid: &str) -> Result<(), AppError> {
                 .unwrap_or("127.0.0.1");
 
             let viewer = find_viewer_binary();
-            eprintln!("grustyvman: launching viewer binary {}", viewer.display());
+            eprintln!("krustyvman: launching viewer binary {}", viewer.display());
             log::debug!("Launching SPICE viewer: {}", viewer.display());
             let name = get_domain_name(uri, uuid)?;
             let mut cmd = std::process::Command::new(&viewer);
@@ -213,7 +213,7 @@ pub fn launch_console(uri: &str, uuid: &str) -> Result<(), AppError> {
 }
 
 fn find_viewer_binary() -> std::path::PathBuf {
-    if let Ok(path) = std::env::var("GRUSTYVMAN_VIEWER") {
+    if let Ok(path) = std::env::var("KRUSTYVMAN_VIEWER") {
         let candidate = std::path::PathBuf::from(path);
         if candidate.is_file() {
             return candidate;
@@ -226,10 +226,10 @@ fn find_viewer_binary() -> std::path::PathBuf {
     // (always current after `cargo run` from the repo root).
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("grustyvman-viewer"));
+            candidates.push(dir.join("krustyvman-viewer"));
             if let Some(parent) = dir.parent() {
-                candidates.push(parent.join("debug").join("grustyvman-viewer"));
-                candidates.push(parent.join("release").join("grustyvman-viewer"));
+                candidates.push(parent.join("debug").join("krustyvman-viewer"));
+                candidates.push(parent.join("release").join("krustyvman-viewer"));
 
                 if let Some(repo_root) = parent.parent() {
                     candidates.push(
@@ -237,16 +237,16 @@ fn find_viewer_binary() -> std::path::PathBuf {
                             .join("viewer")
                             .join("target")
                             .join("debug")
-                            .join("grustyvman-viewer"),
+                            .join("krustyvman-viewer"),
                     );
                     candidates.push(
                         repo_root
                             .join("viewer")
                             .join("target")
                             .join("release")
-                            .join("grustyvman-viewer"),
+                            .join("krustyvman-viewer"),
                     );
-                    candidates.push(repo_root.join("viewer").join("grustyvman-viewer"));
+                    candidates.push(repo_root.join("viewer").join("krustyvman-viewer"));
                 }
             }
         }
@@ -257,15 +257,15 @@ fn find_viewer_binary() -> std::path::PathBuf {
             cwd.join("viewer")
                 .join("target")
                 .join("debug")
-                .join("grustyvman-viewer"),
+                .join("krustyvman-viewer"),
         );
         candidates.push(
             cwd.join("viewer")
                 .join("target")
                 .join("release")
-                .join("grustyvman-viewer"),
+                .join("krustyvman-viewer"),
         );
-        candidates.push(cwd.join("viewer").join("grustyvman-viewer"));
+        candidates.push(cwd.join("viewer").join("krustyvman-viewer"));
     }
 
     for candidate in candidates {
@@ -274,7 +274,7 @@ fn find_viewer_binary() -> std::path::PathBuf {
         }
     }
 
-    std::path::PathBuf::from("grustyvman-viewer")
+    std::path::PathBuf::from("krustyvman-viewer")
 }
 
 /// Rename a shutoff domain by redefining it with a new name.

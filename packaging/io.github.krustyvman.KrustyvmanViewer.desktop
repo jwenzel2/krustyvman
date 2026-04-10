@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Krustyvman Viewer
+Comment=SPICE console viewer for Krustyvman
+Exec=krustyvman-viewer
+Icon=krustyvman
+Terminal=false
+Type=Application
+Categories=System;
+NoDisplay=true
+StartupWMClass=krustyvman-viewer

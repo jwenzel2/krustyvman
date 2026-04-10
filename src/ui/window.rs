@@ -177,7 +177,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for Window {
-        const NAME: &'static str = "GrustyvmanWindow";
+        const NAME: &'static str = "KrustyvmanWindow";
         type Type = super::Window;
         type ParentType = adw::ApplicationWindow;
     }
@@ -186,8 +186,8 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let obj = self.obj();
-            obj.set_title(Some("Grustyvman"));
-            obj.set_icon_name(Some("grustyvman"));
+            obj.set_title(Some("Krustyvman"));
+            obj.set_icon_name(Some("krustyvman"));
             obj.set_default_size(1000, 700);
             obj.setup_ui();
         }
@@ -341,7 +341,7 @@ impl Window {
 
         sidebar_toolbar.set_content(Some(&sidebar_content));
 
-        let sidebar_page = adw::NavigationPage::new(&sidebar_toolbar, "Grustyvman");
+        let sidebar_page = adw::NavigationPage::new(&sidebar_toolbar, "Krustyvman");
 
         // --- Content ---
         let content_toolbar = adw::ToolbarView::new();
@@ -2682,7 +2682,7 @@ impl Window {
     }
 
     fn setup_snapshot_monitor(&self, uuid: &str) {
-        let signal_path = format!("/tmp/grustyvman-snap-{uuid}");
+        let signal_path = format!("/tmp/krustyvman-snap-{uuid}");
         let file = gio::File::for_path(&signal_path);
         let Ok(monitor) = file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
         else {
@@ -2849,7 +2849,7 @@ impl Window {
                         win.refresh_vm_list();
                         win.load_vm_details(&uuid2);
                         // Signal any open viewer to reconnect its display.
-                        let signal_path = format!("/tmp/grustyvman-revert-{uuid2}");
+                        let signal_path = format!("/tmp/krustyvman-revert-{uuid2}");
                         let ts = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap_or_default()

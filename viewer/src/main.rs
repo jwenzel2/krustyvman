@@ -1,7 +1,7 @@
-/// grustyvman-viewer — embedded SPICE console for grustyvman.
+/// krustyvman-viewer — embedded SPICE console for krustyvman.
 ///
 /// Usage:
-///   grustyvman-viewer \
+///   krustyvman-viewer \
 ///     --host HOST --port PORT \
 ///     --uri  LIBVIRT_URI  --uuid VM_UUID \
 ///     [--password PASS] [--title TITLE]
@@ -398,10 +398,10 @@ unsafe extern "C" fn vm_action_cb(action: c_int, user_data: *mut c_void) {
             let result = vm.snapshot();
             let success = result.is_ok();
 
-            // Write a tiny signal file so the main grustyvman app can detect
+            // Write a tiny signal file so the main krustyvman app can detect
             // the new snapshot via GFileMonitor and refresh its snapshot list.
             if success {
-                let signal_path = format!("/tmp/grustyvman-snap-{uuid}");
+                let signal_path = format!("/tmp/krustyvman-snap-{uuid}");
                 let ts = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
@@ -429,12 +429,12 @@ unsafe extern "C" fn vm_action_cb(action: c_int, user_data: *mut c_void) {
             std::thread::sleep(std::time::Duration::from_millis(500));
             let vm = VmControl { uri, uuid };
             if vm.is_active() {
-                eprintln!("grustyvman-viewer: SPICE closed but VM is active — reconnecting");
+                eprintln!("krustyvman-viewer: SPICE closed but VM is active — reconnecting");
                 if let Some(endpoint) = wait_for_spice_endpoint(&vm, 20) {
                     schedule_reconnect(viewer_addr, endpoint);
                     return;
                 }
-                eprintln!("grustyvman-viewer: timed out waiting for SPICE after disconnect");
+                eprintln!("krustyvman-viewer: timed out waiting for SPICE after disconnect");
             }
             // VM is off (or SPICE never came back) — show powered-off page.
             if viewer_addr != 0 {
@@ -458,7 +458,7 @@ unsafe extern "C" fn vm_action_cb(action: c_int, user_data: *mut c_void) {
             x if x == ACTION_FORCE_STOP   => vm.force_stop(),
             x if x == ACTION_FORCE_REBOOT => vm.force_reboot(),
             other => {
-                eprintln!("grustyvman-viewer: unknown action id {other}");
+                eprintln!("krustyvman-viewer: unknown action id {other}");
                 return;
             }
         };
@@ -466,17 +466,17 @@ unsafe extern "C" fn vm_action_cb(action: c_int, user_data: *mut c_void) {
         if is_power_on {
             if let Some(endpoint) = wait_for_spice_endpoint(&vm, 60) {
                 eprintln!(
-                    "grustyvman-viewer: reconnecting to SPICE {}:{}",
+                    "krustyvman-viewer: reconnecting to SPICE {}:{}",
                     endpoint.host, endpoint.port
                 );
                 schedule_reconnect(viewer_addr, endpoint);
             } else {
-                eprintln!("grustyvman-viewer: timed out waiting for SPICE endpoint after power on");
+                eprintln!("krustyvman-viewer: timed out waiting for SPICE endpoint after power on");
             }
         }
 
         if let Err(e) = result {
-            eprintln!("grustyvman-viewer: VM action failed: {e}");
+            eprintln!("krustyvman-viewer: VM action failed: {e}");
         }
     });
 }
@@ -513,7 +513,7 @@ impl Args {
                 "--title"    => { i += 1; if i < raw.len() { title    = raw[i].clone(); } }
                 "--uri"      => { i += 1; if i < raw.len() { uri      = raw[i].clone(); } }
                 "--uuid"     => { i += 1; if i < raw.len() { uuid     = raw[i].clone(); } }
-                other        => eprintln!("grustyvman-viewer: unknown argument: {other}"),
+                other        => eprintln!("krustyvman-viewer: unknown argument: {other}"),
             }
             i += 1;
         }
@@ -530,7 +530,7 @@ fn main() {
     let args = Args::parse();
     if let Ok(exe) = std::env::current_exe() {
         eprintln!(
-            "grustyvman-viewer: startup reconnect-build {} ({})",
+            "krustyvman-viewer: startup reconnect-build {} ({})",
             env!("CARGO_PKG_VERSION"),
             exe.display()
         );
@@ -565,7 +565,7 @@ fn main() {
             host_c.as_ptr(), port_c.as_ptr(), password_c.as_ptr(),
         );
         if session.is_null() {
-            eprintln!("grustyvman-viewer: failed to create SPICE session");
+            eprintln!("krustyvman-viewer: failed to create SPICE session");
             std::process::exit(1);
         }
 
@@ -577,7 +577,7 @@ fn main() {
             action_ctx_ptr as *mut c_void,
         );
         if viewer.is_null() {
-            eprintln!("grustyvman-viewer: failed to build viewer");
+            eprintln!("krustyvman-viewer: failed to build viewer");
             std::process::exit(1);
         }
 
@@ -616,7 +616,7 @@ fn main() {
         // the virt crate's Connect has no Drop impl).  A persistent connection
         // is also faster and is the idiomatic libvirt usage pattern.
         let mut conn: Option<Connect> = Connect::open(Some(&poll_vm.uri))
-            .map_err(|e| eprintln!("grustyvman-viewer: initial poll conn failed: {e}"))
+            .map_err(|e| eprintln!("krustyvman-viewer: initial poll conn failed: {e}"))
             .ok();
 
         // Helper: check whether the VM is active using the persistent connection.
@@ -637,7 +637,7 @@ fn main() {
                     Err(e) => {
                         // Could be the domain is gone OR the connection is stale.
                         // Drop the connection so we reopen next poll.
-                        eprintln!("grustyvman-viewer: domain lookup failed: {e}");
+                        eprintln!("krustyvman-viewer: domain lookup failed: {e}");
                         *conn = None;
                         false
                     }
@@ -664,7 +664,7 @@ fn main() {
             } else if !was_active && now_active {
                 // VM just became active (snapshot revert, external power-on, …)
                 // — reconnect the display.
-                eprintln!("grustyvman-viewer: VM became active, reconnecting SPICE");
+                eprintln!("krustyvman-viewer: VM became active, reconnecting SPICE");
                 if poll_viewer_addr != 0 {
                     unsafe {
                         g_idle_add(idle_set_reverting, poll_viewer_addr as *mut c_void);
@@ -673,7 +673,7 @@ fn main() {
                 if let Some(endpoint) = wait_for_spice_endpoint(&poll_vm, 20) {
                     schedule_reconnect(poll_viewer_addr, endpoint);
                 } else {
-                    eprintln!("grustyvman-viewer: timed out waiting for SPICE after VM activation");
+                    eprintln!("krustyvman-viewer: timed out waiting for SPICE after VM activation");
                     if poll_viewer_addr != 0 {
                         unsafe {
                             g_idle_add(idle_set_powered_off, poll_viewer_addr as *mut c_void);

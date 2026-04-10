@@ -1,5 +1,5 @@
 /*
- * spice_helpers.c — GTK3 + spice-client-gtk UI for grustyvman-viewer.
+ * spice_helpers.c — GTK3 + spice-client-gtk UI for krustyvman-viewer.
  *
  * All GTK3/SPICE work lives here to avoid calling variadic C functions
  * (g_object_set, g_signal_connect, etc.) from stable Rust FFI.
@@ -611,7 +611,7 @@ grv_viewer_reconnect(GrvViewer *v,
     v->session = session;
     v->display = display;
 
-    g_printerr("grustyvman-viewer: reconnect session to %s:%s\n", host, port);
+    g_printerr("krustyvman-viewer: reconnect session to %s:%s\n", host, port);
     spice_audio_get(session, NULL);
     spice_session_connect(session);
 
@@ -644,7 +644,7 @@ grv_viewer_build(const char *title,
     /* Top-level window */
     GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(window), title);
-    gtk_window_set_icon_name(GTK_WINDOW(window), "grustyvman");
+    gtk_window_set_icon_name(GTK_WINDOW(window), "krustyvman");
     gtk_window_set_default_size(GTK_WINDOW(window), 1024, 768);
     g_signal_connect(window, "delete-event",    G_CALLBACK(on_delete_event), NULL);
     g_signal_connect(window, "key-press-event", G_CALLBACK(on_key_press),    v);

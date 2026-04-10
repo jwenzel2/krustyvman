@@ -428,7 +428,7 @@ pub fn parse_ovf(ovf_path: &str) -> Result<VmwareConfig, AppError> {
 // ---------------------------------------------------------------------------
 
 pub fn extract_ova(ova_path: &str) -> Result<(VmwareConfig, PathBuf), AppError> {
-    let tmp_dir = tempdir("grustyvman-ova")?;
+    let tmp_dir = tempdir("krustyvman-ova")?;
 
     let output = std::process::Command::new("tar")
         .args(["xf", ova_path, "-C", &tmp_dir.to_string_lossy()])
@@ -477,7 +477,7 @@ pub fn convert_vmware_vm(
     let final_name = unique_vm_name(&conn, &params.target_name)?;
 
     // Create temp dir for converted images
-    let tmp_dir = tempdir("grustyvman-convert")?;
+    let tmp_dir = tempdir("krustyvman-convert")?;
 
     // Step 1: Convert VMDK files in parallel via qemu-img
     progress(0.02, "Converting disk images...");

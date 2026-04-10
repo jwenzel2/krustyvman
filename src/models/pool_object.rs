@@ -27,7 +27,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for PoolObject {
-        const NAME: &'static str = "GrustyvmanPoolObject";
+        const NAME: &'static str = "KrustyvmanPoolObject";
         type Type = super::PoolObject;
         type ParentType = glib::Object;
     }

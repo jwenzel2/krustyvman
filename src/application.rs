@@ -13,18 +13,18 @@ mod imp {
     use adw::subclass::prelude::AdwApplicationImpl;
 
     #[derive(Debug, Default)]
-    pub struct GrustyvmanApplication;
+    pub struct KrustyvmanApplication;
 
     #[glib::object_subclass]
-    impl ObjectSubclass for GrustyvmanApplication {
-        const NAME: &'static str = "GrustyvmanApplication";
-        type Type = super::GrustyvmanApplication;
+    impl ObjectSubclass for KrustyvmanApplication {
+        const NAME: &'static str = "KrustyvmanApplication";
+        type Type = super::KrustyvmanApplication;
         type ParentType = adw::Application;
     }
 
-    impl ObjectImpl for GrustyvmanApplication {}
+    impl ObjectImpl for KrustyvmanApplication {}
 
-    impl ApplicationImpl for GrustyvmanApplication {
+    impl ApplicationImpl for KrustyvmanApplication {
         fn activate(&self) {
             let app = self.obj();
             let window = Window::new(app.upcast_ref());
@@ -32,17 +32,17 @@ mod imp {
         }
     }
 
-    impl GtkApplicationImpl for GrustyvmanApplication {}
-    impl AdwApplicationImpl for GrustyvmanApplication {}
+    impl GtkApplicationImpl for KrustyvmanApplication {}
+    impl AdwApplicationImpl for KrustyvmanApplication {}
 }
 
 glib::wrapper! {
-    pub struct GrustyvmanApplication(ObjectSubclass<imp::GrustyvmanApplication>)
+    pub struct KrustyvmanApplication(ObjectSubclass<imp::KrustyvmanApplication>)
         @extends adw::Application, gtk::Application, gio::Application,
         @implements gio::ActionGroup, gio::ActionMap;
 }
 
-impl GrustyvmanApplication {
+impl KrustyvmanApplication {
     pub fn new() -> Self {
         glib::Object::builder()
             .property("application-id", config::APP_ID)

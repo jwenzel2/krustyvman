@@ -10,6 +10,6 @@ use gtk4::prelude::*;
 fn main() {
     env_logger::init();
 
-    let app = application::GrustyvmanApplication::new();
+    let app = application::KrustyvmanApplication::new();
     app.run();
 }

@@ -1,9 +1,9 @@
 [Desktop Entry]
-Name=Grustyvman
+Name=Krustyvman
 Comment=QEMU/KVM Virtual Machine Manager
-Exec=grustyvman
-Icon=grustyvman
+Exec=krustyvman
+Icon=krustyvman
 Terminal=false
 Type=Application
 Categories=System;Emulator;
-StartupWMClass=grustyvman
+StartupWMClass=krustyvman
