@@ -21,6 +21,7 @@ fn main() {
             uri: "io.github.krustyvman.Krustyvman",
             rust_files: &[
                 "src/bridge/app_controller.rs",
+                "src/bridge/host_info.rs",
                 "src/bridge/vm_details.rs",
             ],
             qml_files: &[
