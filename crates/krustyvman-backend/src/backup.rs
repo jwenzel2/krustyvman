@@ -6,9 +6,9 @@ use virt::storage_pool::StoragePool;
 use virt::storage_vol::StorageVol;
 use virt::stream::Stream;
 
-use crate::backend::connection::get_conn;
-use crate::backend::domain::{get_domain_xml, with_domain};
-use crate::backend::domain_xml::extract_disk_paths;
+use crate::connection::get_conn;
+use crate::domain::{get_domain_xml, with_domain};
+use crate::domain_xml::extract_disk_paths;
 use crate::error::AppError;
 
 /// Progress callback: (fraction 0.0..1.0, status message).
@@ -62,7 +62,7 @@ pub fn backup_vm(
         Ok(result)
     })?;
 
-    let vm_name = crate::backend::domain::get_domain_name(uri, uuid)?;
+    let vm_name = crate::domain::get_domain_name(uri, uuid)?;
 
     progress(0.05, "Preparing backup directory...");
 
@@ -334,7 +334,7 @@ pub fn restore_vm(
 
     // Update XML with new disk paths and name
     let new_xml =
-        crate::backend::domain_xml::prepare_clone_xml(&xml, &final_name, &disk_map)?;
+        crate::domain_xml::prepare_clone_xml(&xml, &final_name, &disk_map)?;
 
     // Define the domain
     let domain = Domain::define_xml(&conn, &new_xml)?;

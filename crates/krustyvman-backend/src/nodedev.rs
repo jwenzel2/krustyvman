@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use crate::backend::types::HostdevInfo;
+use crate::types::HostdevInfo;
 
 fn read_sysfs_attr(path: &Path, attr: &str) -> Option<String> {
     fs::read_to_string(path.join(attr))

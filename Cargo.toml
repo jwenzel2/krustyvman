@@ -1,5 +1,5 @@
 [workspace]
-members = ["viewer", "crates/krustyvman-app", "crates/spice-glib-spike"]
+members = ["viewer", "crates/krustyvman-app", "crates/krustyvman-backend", "crates/spice-glib-spike"]
 
 [package]
 name = "krustyvman"
@@ -16,3 +16,4 @@ quick-xml = "0.37"
 async-channel = "2.3"
 log = "0.4"
 env_logger = "0.11"
+krustyvman-backend = { path = "crates/krustyvman-backend" }

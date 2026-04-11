@@ -890,6 +890,7 @@ dependencies = [
  "gio",
  "glib",
  "gtk4",
+ "krustyvman-backend",
  "libadwaita",
  "log",
  "quick-xml",
@@ -905,6 +906,15 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "cxx-qt-lib-extras",
+]
+
+[[package]]
+name = "krustyvman-backend"
+version = "3.0.0"
+dependencies = [
+ "log",
+ "quick-xml",
+ "virt",
 ]
 
 [[package]]

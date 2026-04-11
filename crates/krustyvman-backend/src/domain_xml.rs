@@ -1,4 +1,4 @@
-use crate::backend::types::{
+use crate::types::{
     BootDevice, ChangeNetworkSourceParams, ChannelInfo, ControllerInfo, CpuMode, CpuTune, DiskFormat,
     DiskInfo, DomainDetails, FilesystemInfo, FirmwareType, GraphicsInfo, GraphicsType, HostdevInfo,
     InputInfo, MemballoonModel, NetworkInfo, NetworkSourceType, NewDiskParams, NewNetworkParams,
@@ -185,7 +185,7 @@ pub fn generate_domain_xml(params: &NewVmParams, disk_path: &str) -> String {
 pub fn create_vm(uri: &str, params: &NewVmParams) -> Result<(), AppError> {
     // Create the disk volume via libvirt so it lands in the default storage pool
     // and is properly registered — no direct filesystem access needed.
-    let disk_path = crate::backend::storage::create_vm_disk(
+    let disk_path = crate::storage::create_vm_disk(
         uri,
         &params.name,
         params.disk_size_gib,
@@ -195,7 +195,7 @@ pub fn create_vm(uri: &str, params: &NewVmParams) -> Result<(), AppError> {
 
     let xml = generate_domain_xml(params, &disk_path);
 
-    let conn = crate::backend::connection::get_conn(uri)?;
+    let conn = crate::connection::get_conn(uri)?;
     let domain = virt::domain::Domain::define_xml(&conn, &xml)?;
     drop(domain);
 
@@ -335,7 +335,7 @@ pub fn parse_domain_xml(xml: &str) -> Result<DomainDetails, AppError> {
                         for attr in e.attributes().flatten() {
                             if attr.key.as_ref() == b"id" {
                                 let uri = String::from_utf8_lossy(&attr.value).to_string();
-                                details.os_name = crate::backend::osinfo::lookup_os_name_by_uri(&uri);
+                                details.os_name = crate::osinfo::lookup_os_name_by_uri(&uri);
                             }
                         }
                     }

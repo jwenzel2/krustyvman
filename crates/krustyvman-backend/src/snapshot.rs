@@ -2,8 +2,8 @@ use virt::domain_snapshot::DomainSnapshot;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
-use crate::backend::domain::with_domain;
-use crate::backend::types::{CreateSnapshotParams, SnapshotInfo, SnapshotState};
+use crate::domain::with_domain;
+use crate::types::{CreateSnapshotParams, SnapshotInfo, SnapshotState};
 use crate::error::AppError;
 
 pub fn list_snapshots(uri: &str, uuid: &str) -> Result<Vec<SnapshotInfo>, AppError> {

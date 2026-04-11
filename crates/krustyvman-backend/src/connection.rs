@@ -1,6 +1,6 @@
 use std::sync::{Mutex, OnceLock};
 use virt::connect::Connect;
-use crate::backend::types::{HostInfo, VmInfo, VmState};
+use crate::types::{HostInfo, VmInfo, VmState};
 use crate::error::AppError;
 
 // ---------------------------------------------------------------------------

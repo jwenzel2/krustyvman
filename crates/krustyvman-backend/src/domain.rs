@@ -1,5 +1,5 @@
 use virt::domain::Domain;
-use crate::backend::connection::get_conn;
+use crate::connection::get_conn;
 use crate::error::AppError;
 
 pub(crate) fn with_domain<F, R>(uri: &str, uuid: &str, f: F) -> Result<R, AppError>
@@ -71,7 +71,7 @@ pub fn delete_vm(uri: &str, uuid: &str) -> Result<(), AppError> {
 /// Return the source file paths of all non-cdrom disks attached to the VM.
 pub fn get_vm_disk_paths(uri: &str, uuid: &str) -> Result<Vec<String>, AppError> {
     let xml = get_domain_xml(uri, uuid)?;
-    let details = crate::backend::domain_xml::parse_domain_xml(&xml)?;
+    let details = crate::domain_xml::parse_domain_xml(&xml)?;
     let paths = details
         .disks
         .into_iter()
@@ -90,7 +90,7 @@ pub fn delete_vm_with_storage(
     delete_vm(uri, uuid)?;
     let mut errors: Vec<String> = Vec::new();
     for path in &vol_paths {
-        if let Err(e) = crate::backend::storage::delete_volume_by_path(uri, path) {
+        if let Err(e) = crate::storage::delete_volume_by_path(uri, path) {
             errors.push(format!("{path}: {e}"));
         }
     }
@@ -163,10 +163,10 @@ pub fn list_networks(uri: &str) -> Result<Vec<String>, AppError> {
 pub fn launch_console(uri: &str, uuid: &str) -> Result<(), AppError> {
     // Fetch the running domain XML (with VIR_DOMAIN_XML_SECURE=1 to get passwd)
     let xml = with_domain(uri, uuid, |domain| Ok(domain.get_xml_desc(1)?))?;
-    let details = crate::backend::domain_xml::parse_domain_xml(&xml)?;
+    let details = crate::domain_xml::parse_domain_xml(&xml)?;
 
     match details.graphics {
-        Some(ref g) if g.graphics_type == crate::backend::types::GraphicsType::Spice => {
+        Some(ref g) if g.graphics_type == crate::types::GraphicsType::Spice => {
             let port: i32 = match g.port {
                 Some(p) if p > 0 => p,
                 _ => {
@@ -280,7 +280,7 @@ fn find_viewer_binary() -> std::path::PathBuf {
 /// Rename a shutoff domain by redefining it with a new name.
 pub fn rename_domain(uri: &str, uuid: &str, new_name: &str) -> Result<(), AppError> {
     let xml = get_domain_xml(uri, uuid)?;
-    let new_xml = crate::backend::domain_xml::rename_domain_xml(&xml, new_name)?;
+    let new_xml = crate::domain_xml::rename_domain_xml(&xml, new_name)?;
     // Undefine old, define new
     with_domain(uri, uuid, |domain| {
         domain.undefine()?;
@@ -299,7 +299,7 @@ pub fn clone_domain(
     full_clone: bool,
 ) -> Result<(), AppError> {
     let xml = get_domain_xml(uri, uuid)?;
-    let disk_paths = crate::backend::domain_xml::extract_disk_paths(&xml);
+    let disk_paths = crate::domain_xml::extract_disk_paths(&xml);
 
     let disk_map: Vec<(String, String)> = disk_paths
         .iter()
@@ -327,7 +327,7 @@ pub fn clone_domain(
         }
     }
 
-    let new_xml = crate::backend::domain_xml::prepare_clone_xml(&xml, new_name, &disk_map)?;
+    let new_xml = crate::domain_xml::prepare_clone_xml(&xml, new_name, &disk_map)?;
     update_domain_xml(uri, &new_xml)?;
     Ok(())
 }

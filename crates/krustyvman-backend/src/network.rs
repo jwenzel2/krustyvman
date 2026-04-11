@@ -1,7 +1,7 @@
 use virt::network::Network;
-use crate::backend::connection::get_conn;
+use crate::connection::get_conn;
 
-use crate::backend::types::{
+use crate::types::{
     ForwardMode, NetworkCreateParams, NetworkState, VirtNetworkInfo,
 };
 use crate::error::AppError;

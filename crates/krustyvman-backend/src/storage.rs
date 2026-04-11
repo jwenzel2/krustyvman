@@ -1,9 +1,9 @@
 use virt::storage_pool::StoragePool;
 use virt::storage_vol::StorageVol;
 use virt::stream::Stream;
-use crate::backend::connection::get_conn;
+use crate::connection::get_conn;
 
-use crate::backend::types::{PoolCreateParams, PoolInfo, PoolState, VolumeInfo, VolumeType};
+use crate::types::{PoolCreateParams, PoolInfo, PoolState, VolumeInfo, VolumeType};
 use crate::error::AppError;
 
 fn with_pool<F, R>(uri: &str, uuid: &str, f: F) -> Result<R, AppError>

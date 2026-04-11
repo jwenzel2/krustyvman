@@ -6,10 +6,10 @@ use quick_xml::Reader;
 use virt::domain::Domain;
 use virt::storage_pool::StoragePool;
 
-use crate::backend::backup::{upload_volume_to_pool, unique_vm_name, ProgressFn};
-use crate::backend::connection::get_conn;
-use crate::backend::types::{ConvertNicConfig, DiskFormat, FirmwareType, NetworkSourceType};
-use crate::backend::vmware::{tempdir, local_name, attr_val};
+use crate::backup::{upload_volume_to_pool, unique_vm_name, ProgressFn};
+use crate::connection::get_conn;
+use crate::types::{ConvertNicConfig, DiskFormat, FirmwareType, NetworkSourceType};
+use crate::vmware::{tempdir, local_name, attr_val};
 use crate::error::AppError;
 
 // ---------------------------------------------------------------------------
