@@ -1,20 +1,25 @@
-// Phase 2: AppController bridge — top-level QObject that QML talks to.
+// Phase 2 slice 2: AppController bridge with polling timer + VM actions.
 //
-// Surface (intentionally small for the first vertical slice):
+// Surface:
 //   Q_PROPERTY  currentUri      QString    libvirt connection URI
 //   Q_PROPERTY  lastError       QString    most recent backend error (sticky)
-//   Q_PROPERTY  vmCount         qsizetype  parallel-array length
-//   Q_PROPERTY  vmNames         QStringList
-//   Q_PROPERTY  vmUuids         QStringList
-//   Q_PROPERTY  vmStates        QStringList   ("Running", "Shutoff", ...)
-//   Q_PROPERTY  vmSubtitles     QStringList   ("Running - 4 vCPUs, 4096 MiB")
+//   Q_PROPERTY  availableUris   QStringList   well-known qemu URIs
+//   Q_PROPERTY  vmNames/Uuids/States/Subtitles  parallel VM lists
 //   Q_INVOKABLE refresh()                  reload the VM list from libvirt
 //   Q_INVOKABLE setUri(uri)                switch connection + refresh
+//   Q_INVOKABLE startPolling()             idempotent: start the 2s refresh tick
+//   Q_INVOKABLE startVm(uuid) / shutdownVm / forceStopVm /
+//               pauseVm / resumeVm / rebootVm / launchConsole
 //
-// Parallel-array shape is deliberate: it lets QML iterate via a Repeater
-// indexed by row without forcing us to ship a full QAbstractListModel
-// subclass yet. We swap to a real list model in a follow-up once
-// row-level diffing actually matters (a few hundred VMs+).
+// The polling tick runs on a background std::thread that calls
+// CxxQtThread::queue() every 2s to marshal a refresh() back to the Qt
+// thread. This replaces the GTK4 build's glib::timeout_add_seconds_local
+// without pulling in glib at all.
+//
+// VM action invokables run synchronously on the Qt thread — every backend
+// fn here is a single libvirt RPC and returns in milliseconds. If we ever
+// need long actions (live migration, full backup) those go on the worker
+// thread via the same qt_thread() pattern.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -26,12 +31,21 @@ pub mod qobject {
         type QStringList = cxx_qt_lib::QStringList;
     }
 
+    // auto_cxx_name converts every snake_case Rust identifier inside this
+    // block (properties, invokables, signals) to camelCase on the C++/QML
+    // side. So `current_uri` is reachable from QML as `currentUri`,
+    // `start_polling()` as `startPolling()`, etc. Without this attribute
+    // QML would have to use the Rust snake_case names verbatim — convention
+    // for Qt is camelCase, so we keep the C++ surface idiomatic and the
+    // Rust impl idiomatic at the cost of one attribute.
+    #[auto_cxx_name]
     extern "RustQt" {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
         #[qproperty(QString, current_uri)]
         #[qproperty(QString, last_error)]
+        #[qproperty(QStringList, available_uris)]
         #[qproperty(QStringList, vm_names)]
         #[qproperty(QStringList, vm_uuids)]
         #[qproperty(QStringList, vm_states)]
@@ -43,13 +57,41 @@ pub mod qobject {
 
         #[qinvokable]
         fn set_uri(self: Pin<&mut AppController>, uri: &QString);
+
+        #[qinvokable]
+        fn start_polling(self: Pin<&mut AppController>);
+
+        #[qinvokable]
+        fn start_vm(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn shutdown_vm(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn force_stop_vm(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn pause_vm(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn resume_vm(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn reboot_vm(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn launch_console(self: Pin<&mut AppController>, uuid: &QString);
     }
+
+    impl cxx_qt::Threading for AppController {}
 }
 
 use core::pin::Pin;
+use std::time::Duration;
 
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QStringList};
-use krustyvman_backend::connection::list_all_vms;
+use krustyvman_backend::{connection::list_all_vms, domain, error::AppError};
 
 fn to_qstringlist<I: IntoIterator<Item = String>>(iter: I) -> QStringList {
     let mut list: QList<QString> = QList::default();
@@ -59,13 +101,23 @@ fn to_qstringlist<I: IntoIterator<Item = String>>(iter: I) -> QStringList {
     QStringList::from(&list)
 }
 
+fn well_known_uris() -> QStringList {
+    to_qstringlist(
+        ["qemu:///system", "qemu:///session"]
+            .iter()
+            .map(|s| s.to_string()),
+    )
+}
+
 pub struct AppControllerRust {
     current_uri: QString,
     last_error: QString,
+    available_uris: QStringList,
     vm_names: QStringList,
     vm_uuids: QStringList,
     vm_states: QStringList,
     vm_subtitles: QStringList,
+    polling_started: bool,
 }
 
 impl Default for AppControllerRust {
@@ -77,10 +129,12 @@ impl Default for AppControllerRust {
         Self {
             current_uri: QString::from(&default_uri),
             last_error: QString::default(),
+            available_uris: well_known_uris(),
             vm_names: QStringList::default(),
             vm_uuids: QStringList::default(),
             vm_states: QStringList::default(),
             vm_subtitles: QStringList::default(),
+            polling_started: false,
         }
     }
 }
@@ -105,7 +159,7 @@ impl qobject::AppController {
                 self.as_mut().set_vm_states(states);
                 self.as_mut().set_vm_subtitles(subtitles);
                 self.as_mut().set_last_error(QString::default());
-                log::info!("AppController::refresh ok ({} vms)", vms.len());
+                log::debug!("AppController::refresh ok ({} vms)", vms.len());
             }
             Err(e) => {
                 let msg = format!("{e}");
@@ -118,6 +172,93 @@ impl qobject::AppController {
     /// Switch to a different libvirt URI and immediately refresh.
     pub fn set_uri(mut self: Pin<&mut Self>, uri: &QString) {
         self.as_mut().set_current_uri(uri.clone());
+        self.refresh();
+    }
+
+    /// Idempotently spawn the 2-second polling thread. QML calls this from
+    /// `Component.onCompleted`. The background thread holds a CxxQtThread
+    /// handle and queues `refresh()` back onto the Qt event loop on every
+    /// tick — direct equivalent of glib::timeout_add_seconds_local from the
+    /// GTK4 build, with no glib involved.
+    pub fn start_polling(mut self: Pin<&mut Self>) {
+        if self.as_ref().rust().polling_started {
+            return;
+        }
+        self.as_mut().rust_mut().polling_started = true;
+
+        let qt_thread = self.as_ref().qt_thread();
+        std::thread::spawn(move || {
+            log::debug!("AppController polling thread started");
+            while !qt_thread.is_destroyed() {
+                std::thread::sleep(Duration::from_secs(2));
+                if qt_thread
+                    .queue(|qobj| qobj.refresh())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            log::debug!("AppController polling thread exiting");
+        });
+    }
+
+    pub fn start_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("start_vm", uuid, domain::start_vm);
+    }
+
+    pub fn shutdown_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("shutdown_vm", uuid, domain::shutdown_vm);
+    }
+
+    pub fn force_stop_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("force_stop_vm", uuid, domain::force_stop_vm);
+    }
+
+    pub fn pause_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("pause_vm", uuid, domain::pause_vm);
+    }
+
+    pub fn resume_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("resume_vm", uuid, domain::resume_vm);
+    }
+
+    pub fn reboot_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("reboot_vm", uuid, domain::reboot_vm);
+    }
+
+    pub fn launch_console(self: Pin<&mut Self>, uuid: &QString) {
+        // Console launch fork-execs krustyvman-viewer; no refresh needed.
+        let uri = self.as_ref().current_uri().to_string();
+        let uuid_s = uuid.to_string();
+        log::info!("AppController::launch_console uuid={uuid_s}");
+        if let Err(e) = domain::launch_console(&uri, &uuid_s) {
+            let msg = format!("launch_console: {e}");
+            log::warn!("{msg}");
+            self.set_last_error(QString::from(&msg));
+        }
+    }
+
+    /// Helper for the start/stop/pause/etc invokables: call the backend fn,
+    /// surface any error to lastError, then refresh the list so the UI
+    /// reflects the new state immediately (instead of waiting for the next
+    /// 2s polling tick).
+    fn run_action<F>(mut self: Pin<&mut Self>, label: &str, uuid: &QString, f: F)
+    where
+        F: FnOnce(&str, &str) -> Result<(), AppError>,
+    {
+        let uri = self.as_ref().current_uri().to_string();
+        let uuid_s = uuid.to_string();
+        log::info!("AppController::{label} uuid={uuid_s}");
+        match f(&uri, &uuid_s) {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+            }
+            Err(e) => {
+                let msg = format!("{label}: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
         self.refresh();
     }
 }
