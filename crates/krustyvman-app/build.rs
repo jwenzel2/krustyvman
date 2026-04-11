@@ -22,7 +22,9 @@ fn main() {
             rust_files: &[
                 "src/bridge/app_controller.rs",
                 "src/bridge/backup_controller.rs",
+                "src/bridge/host_devices.rs",
                 "src/bridge/host_info.rs",
+                "src/bridge/os_catalog.rs",
                 "src/bridge/perf_series.rs",
                 "src/bridge/snapshots.rs",
                 "src/bridge/vm_details.rs",
