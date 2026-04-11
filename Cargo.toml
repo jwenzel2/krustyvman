@@ -1,5 +1,5 @@
 [workspace]
-members = ["viewer", "crates/krustyvman-app"]
+members = ["viewer", "crates/krustyvman-app", "crates/spice-glib-spike"]
 
 [package]
 name = "krustyvman"
