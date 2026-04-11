@@ -19,8 +19,14 @@ fn main() {
         // and resolve any QObjects we expose from Rust.
         .qml_module(QmlModule::<&str, &str> {
             uri: "io.github.krustyvman.Krustyvman",
-            rust_files: &["src/bridge.rs"],
-            qml_files: &["qml/Main.qml"],
+            rust_files: &[
+                "src/bridge/app_controller.rs",
+                "src/bridge/vm_details.rs",
+            ],
+            qml_files: &[
+                "qml/Main.qml",
+                "qml/VmDetailsPage.qml",
+            ],
             ..Default::default()
         })
         .build();

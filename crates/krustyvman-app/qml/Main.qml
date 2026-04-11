@@ -114,6 +114,14 @@ Kirigami.ApplicationWindow {
                     readonly property bool isPaused: vmState === "Paused"
                     readonly property bool isShutoff: vmState === "Shutoff"
 
+                    // Click anywhere on the card (except the action buttons)
+                    // to drill into the VM details page.
+                    showClickFeedback: true
+                    onClicked: {
+                        VmDetails.loadFromUuid(AppController.currentUri, vmUuid);
+                        root.pageStack.push("qrc:/qt/qml/io/github/krustyvman/Krustyvman/qml/VmDetailsPage.qml");
+                    }
+
                     contentItem: ColumnLayout {
                         spacing: Kirigami.Units.smallSpacing
 
