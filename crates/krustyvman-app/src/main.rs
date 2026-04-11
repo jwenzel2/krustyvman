@@ -11,6 +11,11 @@ use cxx_qt_lib::{QString, QUrl, QQmlApplicationEngine};
 use cxx_qt_lib_extras::QApplication;
 
 fn main() {
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info"),
+    )
+    .init();
+
     // QApplication (not just QGuiApplication) gives us QtWidgets
     // interoperability with Kirigami's native-style desktop fallback.
     let mut app = QApplication::new();
