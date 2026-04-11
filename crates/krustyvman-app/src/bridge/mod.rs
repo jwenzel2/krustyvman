@@ -6,5 +6,6 @@
 
 pub mod app_controller;
 pub mod host_info;
+pub mod perf_series;
 pub mod snapshots;
 pub mod vm_details;
