@@ -50,6 +50,14 @@ pub mod qobject {
         #[qproperty(QStringList, vm_uuids)]
         #[qproperty(QStringList, vm_states)]
         #[qproperty(QStringList, vm_subtitles)]
+        #[qproperty(QStringList, pool_names)]
+        #[qproperty(QStringList, pool_uuids)]
+        #[qproperty(QStringList, pool_states)]
+        #[qproperty(QStringList, pool_subtitles)]
+        #[qproperty(QStringList, net_names)]
+        #[qproperty(QStringList, net_uuids)]
+        #[qproperty(QStringList, net_states)]
+        #[qproperty(QStringList, net_subtitles)]
         type AppController = super::AppControllerRust;
 
         #[qinvokable]
@@ -91,7 +99,10 @@ use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QStringList};
-use krustyvman_backend::{connection::list_all_vms, domain, error::AppError};
+use krustyvman_backend::{
+    connection::list_all_vms, domain, error::AppError, network::list_all_networks,
+    storage::list_all_pools,
+};
 
 fn to_qstringlist<I: IntoIterator<Item = String>>(iter: I) -> QStringList {
     let mut list: QList<QString> = QList::default();
@@ -117,6 +128,14 @@ pub struct AppControllerRust {
     vm_uuids: QStringList,
     vm_states: QStringList,
     vm_subtitles: QStringList,
+    pool_names: QStringList,
+    pool_uuids: QStringList,
+    pool_states: QStringList,
+    pool_subtitles: QStringList,
+    net_names: QStringList,
+    net_uuids: QStringList,
+    net_states: QStringList,
+    net_subtitles: QStringList,
     polling_started: bool,
 }
 
@@ -134,6 +153,14 @@ impl Default for AppControllerRust {
             vm_uuids: QStringList::default(),
             vm_states: QStringList::default(),
             vm_subtitles: QStringList::default(),
+            pool_names: QStringList::default(),
+            pool_uuids: QStringList::default(),
+            pool_states: QStringList::default(),
+            pool_subtitles: QStringList::default(),
+            net_names: QStringList::default(),
+            net_uuids: QStringList::default(),
+            net_states: QStringList::default(),
+            net_subtitles: QStringList::default(),
             polling_started: false,
         }
     }
@@ -148,24 +175,68 @@ impl qobject::AppController {
         let uri = self.as_ref().current_uri().to_string();
         log::debug!("AppController::refresh uri={uri}");
 
+        let mut first_err: Option<String> = None;
+
         match list_all_vms(&uri) {
             Ok(vms) => {
-                let names = to_qstringlist(vms.iter().map(|v| v.name.clone()));
-                let uuids = to_qstringlist(vms.iter().map(|v| v.uuid.clone()));
-                let states = to_qstringlist(vms.iter().map(|v| v.state.to_string()));
-                let subtitles = to_qstringlist(vms.iter().map(|v| v.subtitle()));
-                self.as_mut().set_vm_names(names);
-                self.as_mut().set_vm_uuids(uuids);
-                self.as_mut().set_vm_states(states);
-                self.as_mut().set_vm_subtitles(subtitles);
-                self.as_mut().set_last_error(QString::default());
-                log::debug!("AppController::refresh ok ({} vms)", vms.len());
+                self.as_mut()
+                    .set_vm_names(to_qstringlist(vms.iter().map(|v| v.name.clone())));
+                self.as_mut()
+                    .set_vm_uuids(to_qstringlist(vms.iter().map(|v| v.uuid.clone())));
+                self.as_mut()
+                    .set_vm_states(to_qstringlist(vms.iter().map(|v| v.state.to_string())));
+                self.as_mut()
+                    .set_vm_subtitles(to_qstringlist(vms.iter().map(|v| v.subtitle())));
+                log::debug!("AppController::refresh vms ok ({})", vms.len());
             }
             Err(e) => {
-                let msg = format!("{e}");
-                log::warn!("AppController::refresh failed: {msg}");
-                self.as_mut().set_last_error(QString::from(&msg));
+                let msg = format!("list_all_vms: {e}");
+                log::warn!("{msg}");
+                first_err.get_or_insert(msg);
             }
+        }
+
+        match list_all_pools(&uri) {
+            Ok(pools) => {
+                self.as_mut()
+                    .set_pool_names(to_qstringlist(pools.iter().map(|p| p.name.clone())));
+                self.as_mut()
+                    .set_pool_uuids(to_qstringlist(pools.iter().map(|p| p.uuid.clone())));
+                self.as_mut()
+                    .set_pool_states(to_qstringlist(pools.iter().map(|p| p.state.to_string())));
+                self.as_mut()
+                    .set_pool_subtitles(to_qstringlist(pools.iter().map(|p| p.subtitle())));
+                log::debug!("AppController::refresh pools ok ({})", pools.len());
+            }
+            Err(e) => {
+                let msg = format!("list_all_pools: {e}");
+                log::warn!("{msg}");
+                first_err.get_or_insert(msg);
+            }
+        }
+
+        match list_all_networks(&uri) {
+            Ok(nets) => {
+                self.as_mut()
+                    .set_net_names(to_qstringlist(nets.iter().map(|n| n.name.clone())));
+                self.as_mut()
+                    .set_net_uuids(to_qstringlist(nets.iter().map(|n| n.uuid.clone())));
+                self.as_mut()
+                    .set_net_states(to_qstringlist(nets.iter().map(|n| n.state.to_string())));
+                self.as_mut()
+                    .set_net_subtitles(to_qstringlist(nets.iter().map(|n| n.subtitle())));
+                log::debug!("AppController::refresh networks ok ({})", nets.len());
+            }
+            Err(e) => {
+                let msg = format!("list_all_networks: {e}");
+                log::warn!("{msg}");
+                first_err.get_or_insert(msg);
+            }
+        }
+
+        match first_err {
+            Some(msg) => self.as_mut().set_last_error(QString::from(&msg)),
+            None => self.as_mut().set_last_error(QString::default()),
         }
     }
 
