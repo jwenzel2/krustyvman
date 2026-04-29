@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -459,6 +459,83 @@ pub fn extract_ova(ova_path: &str) -> Result<(VmwareConfig, PathBuf), AppError> 
 // Conversion engine
 // ---------------------------------------------------------------------------
 
+/// Run `qemu-img convert -p` and stream its progress (0.0–1.0) to the
+/// supplied callback. On failure the returned error wraps qemu-img's
+/// stderr so it can surface to the user.
+pub(crate) fn qemu_img_convert<F>(
+    src_format: &str,
+    src_path: &str,
+    dst_format: &str,
+    dst_path: &str,
+    on_progress: F,
+) -> Result<(), AppError>
+where
+    F: Fn(f64),
+{
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("qemu-img")
+        .args([
+            "convert",
+            "-p",
+            "-f",
+            src_format,
+            "-O",
+            dst_format,
+            src_path,
+            dst_path,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| AppError::Io(std::io::Error::new(e.kind(), format!("spawn qemu-img: {e}"))))?;
+
+    if let Some(mut stdout) = child.stdout.take() {
+        let mut buf: Vec<u8> = Vec::with_capacity(128);
+        let mut byte = [0u8; 1];
+        while let Ok(n) = stdout.read(&mut byte) {
+            if n == 0 {
+                break;
+            }
+            let b = byte[0];
+            if b == b'\r' || b == b'\n' {
+                if !buf.is_empty() {
+                    if let Ok(line) = std::str::from_utf8(&buf) {
+                        if let Some(frac) = parse_qemu_img_progress(line) {
+                            on_progress(frac);
+                        }
+                    }
+                    buf.clear();
+                }
+            } else {
+                buf.push(b);
+            }
+        }
+    }
+
+    let output = child.wait_with_output().map_err(AppError::Io)?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(AppError::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("qemu-img convert failed: {}", stderr),
+        )));
+    }
+    on_progress(1.0);
+    Ok(())
+}
+
+fn parse_qemu_img_progress(line: &str) -> Option<f64> {
+    // qemu-img -p emits lines like "    (12.34/100%)".
+    let s = line.trim();
+    let s = s.strip_prefix('(')?;
+    let s = s.strip_suffix(')')?;
+    let s = s.strip_suffix('%')?;
+    let (num, _denom) = s.split_once('/')?;
+    num.trim().parse::<f64>().ok().map(|p| (p / 100.0).clamp(0.0, 1.0))
+}
+
 pub fn convert_vmware_vm(
     uri: &str,
     params: &ConvertVmParams,
@@ -479,13 +556,17 @@ pub fn convert_vmware_vm(
     // Create temp dir for converted images
     let tmp_dir = tempdir("krustyvman-convert")?;
 
-    // Step 1: Convert VMDK files in parallel via qemu-img
+    // Step 1: Convert VMDK files in parallel via qemu-img, streaming
+    // per-disk percent via `qemu-img -p` and blending all running disks
+    // into a single smooth overall progress value.
     progress(0.02, "Converting disk images...");
     let format_str = params.disk_format.as_str();
     let ext = params.disk_format.extension();
     let completed = AtomicUsize::new(0);
+    let disk_fracs: Vec<AtomicU64> = (0..num_disks).map(|_| AtomicU64::new(0)).collect();
 
     let converted_paths: Vec<PathBuf> = std::thread::scope(|s| {
+        let disk_fracs = &disk_fracs;
         let handles: Vec<_> = params
             .vmware_config
             .disks
@@ -497,35 +578,33 @@ pub fn convert_vmware_vm(
                 s.spawn(move || {
                     let out_name = format!("disk-{i}.{ext}");
                     let out_path = tmp.join(&out_name);
-                    progress(
-                        0.02,
-                        &format!(
-                            "Converting disk {}/{}...",
-                            i + 1,
-                            num_disks
-                        ),
-                    );
+                    let out_str = out_path.to_string_lossy().to_string();
 
-                    let output = std::process::Command::new("qemu-img")
-                        .args([
-                            "convert",
-                            "-f",
-                            "vmdk",
-                            "-O",
-                            format_str,
-                            &disk.vmdk_path,
-                            &out_path.to_string_lossy(),
-                        ])
-                        .output()?;
-                    if !output.status.success() {
-                        return Err(AppError::Io(std::io::Error::new(
-                            std::io::ErrorKind::Other,
-                            format!(
-                                "qemu-img convert failed: {}",
-                                String::from_utf8_lossy(&output.stderr)
-                            ),
-                        )));
-                    }
+                    qemu_img_convert(
+                        "vmdk",
+                        &disk.vmdk_path,
+                        format_str,
+                        &out_str,
+                        |frac| {
+                            disk_fracs[i].store(
+                                (frac * 1_000_000.0) as u64,
+                                Ordering::Relaxed,
+                            );
+                            let sum: u64 = disk_fracs
+                                .iter()
+                                .map(|a| a.load(Ordering::Relaxed))
+                                .sum();
+                            let avg = sum as f64 / (num_disks as f64 * 1_000_000.0);
+                            let overall = 0.02 + 0.40 * avg;
+                            progress(
+                                overall,
+                                &format!(
+                                    "Converting disk images ({}%)",
+                                    (avg * 100.0) as u32
+                                ),
+                            );
+                        },
+                    )?;
 
                     let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
                     let frac = 0.02 + 0.40 * (done as f64 / num_disks as f64);
@@ -533,7 +612,7 @@ pub fn convert_vmware_vm(
                         frac,
                         &format!("Converted disk {done}/{num_disks}"),
                     );
-                    Ok(out_path)
+                    Ok::<PathBuf, AppError>(out_path)
                 })
             })
             .collect();

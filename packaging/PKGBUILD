@@ -1,20 +1,32 @@
 # Maintainer: Jeremiah Wenzel <jeremiah@krustyvman>
 pkgname=krustyvman
-pkgver=3.0.0
+pkgver=3.0.1
 pkgrel=1
-pkgdesc="GTK4/Libadwaita virtual machine manager for QEMU/KVM via libvirt"
+pkgdesc="Qt6/Kirigami virtual machine manager for QEMU/KVM via libvirt"
 arch=('x86_64')
 url="https://github.com/jwenzel2/krustyvman"
 license=('MIT')
-depends=('gtk4' 'libadwaita' 'libvirt' 'spice-gtk')
-makedepends=('rust' 'cargo' 'gcc' 'pkg-config' 'imagemagick')
+depends=(
+    'qt6-base'
+    'qt6-declarative'
+    'qt6-charts'
+    'kirigami'
+    'kirigami-addons'
+    'ki18n'
+    'libvirt'
+    'spice-gtk'
+)
+makedepends=('rust' 'cargo' 'pkg-config' 'imagemagick')
+# LTO strips cxx-qt-lib's cross-language bridge symbols — the Rust rlib
+# references C++ shim objects that LTO can't see through. Without !lto
+# the final link fails with undefined cxxbridge1$... symbols.
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {
     cd "$pkgname-$pkgver"
-    cargo build --release --workspace
+    cargo build --release -p krustyvman-app -p krustyvman-viewer
 }
 
 package() {
@@ -29,10 +41,15 @@ package() {
         "$pkgdir/usr/share/applications/io.github.krustyvman.Krustyvman.desktop"
     install -Dm644 packaging/io.github.krustyvman.KrustyvmanViewer.desktop \
         "$pkgdir/usr/share/applications/io.github.krustyvman.KrustyvmanViewer.desktop"
+    install -Dm644 packaging/io.github.krustyvman.Krustyvman.metainfo.xml \
+        "$pkgdir/usr/share/metainfo/io.github.krustyvman.Krustyvman.metainfo.xml"
 
     for size in 256 512; do
         install -dm755 "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps"
         magick icon.png -resize "${size}x${size}" \
+            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/io.github.krustyvman.Krustyvman.png"
+        install -Dm644 \
+            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/io.github.krustyvman.Krustyvman.png" \
             "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/krustyvman.png"
     done
 }

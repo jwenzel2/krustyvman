@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -9,7 +9,7 @@ use virt::storage_pool::StoragePool;
 use crate::backup::{upload_volume_to_pool, unique_vm_name, ProgressFn};
 use crate::connection::get_conn;
 use crate::types::{ConvertNicConfig, DiskFormat, FirmwareType, NetworkSourceType};
-use crate::vmware::{tempdir, local_name, attr_val};
+use crate::vmware::{attr_val, local_name, qemu_img_convert, tempdir};
 use crate::error::AppError;
 
 // ---------------------------------------------------------------------------
@@ -340,13 +340,17 @@ pub fn convert_vbox_vm(
 
     let tmp_dir = tempdir("krustyvman-vbox-convert")?;
 
-    // Step 1: Convert disk images in parallel via qemu-img
+    // Step 1: Convert disk images in parallel via qemu-img, streaming
+    // per-disk percent via `qemu-img -p` so the UI progress bar moves
+    // smoothly even while a single large VDI/VMDK is converting.
     progress(0.02, "Converting disk images...");
     let format_str = params.disk_format.as_str();
     let ext = params.disk_format.extension();
     let completed = AtomicUsize::new(0);
+    let disk_fracs: Vec<AtomicU64> = (0..num_disks).map(|_| AtomicU64::new(0)).collect();
 
     let converted_paths: Vec<PathBuf> = std::thread::scope(|s| {
+        let disk_fracs = &disk_fracs;
         let handles: Vec<_> = params
             .vbox_config
             .disks
@@ -359,36 +363,38 @@ pub fn convert_vbox_vm(
                 s.spawn(move || {
                     let out_name = format!("disk-{i}.{ext}");
                     let out_path = tmp.join(&out_name);
-                    progress(
-                        0.02,
-                        &format!("Converting disk {}/{}...", i + 1, num_disks),
-                    );
+                    let out_str = out_path.to_string_lossy().to_string();
 
-                    let output = std::process::Command::new("qemu-img")
-                        .args([
-                            "convert",
-                            "-f",
-                            src_format,
-                            "-O",
-                            format_str,
-                            &disk.source_path,
-                            &out_path.to_string_lossy(),
-                        ])
-                        .output()?;
-                    if !output.status.success() {
-                        return Err(AppError::Io(std::io::Error::new(
-                            std::io::ErrorKind::Other,
-                            format!(
-                                "qemu-img convert failed: {}",
-                                String::from_utf8_lossy(&output.stderr)
-                            ),
-                        )));
-                    }
+                    qemu_img_convert(
+                        src_format,
+                        &disk.source_path,
+                        format_str,
+                        &out_str,
+                        |frac| {
+                            disk_fracs[i].store(
+                                (frac * 1_000_000.0) as u64,
+                                Ordering::Relaxed,
+                            );
+                            let sum: u64 = disk_fracs
+                                .iter()
+                                .map(|a| a.load(Ordering::Relaxed))
+                                .sum();
+                            let avg = sum as f64 / (num_disks as f64 * 1_000_000.0);
+                            let overall = 0.02 + 0.40 * avg;
+                            progress(
+                                overall,
+                                &format!(
+                                    "Converting disk images ({}%)",
+                                    (avg * 100.0) as u32
+                                ),
+                            );
+                        },
+                    )?;
 
                     let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
                     let frac = 0.02 + 0.40 * (done as f64 / num_disks as f64);
                     progress(frac, &format!("Converted disk {done}/{num_disks}"));
-                    Ok(out_path)
+                    Ok::<PathBuf, AppError>(out_path)
                 })
             })
             .collect();

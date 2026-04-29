@@ -84,11 +84,119 @@ pub mod qobject {
         #[qinvokable]
         fn resume_vm(self: Pin<&mut AppController>, uuid: &QString);
 
+        /// Wake a PM-suspended (S3/S4) VM via `virDomainPMWakeup`.
+        /// `resumeVm` only works for the `Paused` state — for `Suspended`
+        /// the guest needs to be woken from its power state.
+        #[qinvokable]
+        fn wake_vm(self: Pin<&mut AppController>, uuid: &QString);
+
         #[qinvokable]
         fn reboot_vm(self: Pin<&mut AppController>, uuid: &QString);
 
         #[qinvokable]
         fn launch_console(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn start_pool(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn stop_pool(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn refresh_pool(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn delete_pool(self: Pin<&mut AppController>, uuid: &QString);
+
+        /// Define a new storage pool. `pool_type` is the libvirt type
+        /// string ("dir", "fs", "netfs", "logical", "iscsi", "disk").
+        /// Type-specific fields that don't apply can be empty.
+        #[qinvokable]
+        fn create_pool(
+            self: Pin<&mut AppController>,
+            name: &QString,
+            pool_type: &QString,
+            target_path: &QString,
+            source_device: &QString,
+            source_host: &QString,
+            source_dir: &QString,
+            source_name: &QString,
+            source_format: &QString,
+        );
+
+        #[qinvokable]
+        fn start_network(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn stop_network(self: Pin<&mut AppController>, uuid: &QString);
+
+        #[qinvokable]
+        fn delete_network(self: Pin<&mut AppController>, uuid: &QString);
+
+        /// Define a new virtual network. `forward_mode` is one of
+        /// "nat", "route", "bridge", "open", "isolated". Unused fields
+        /// for the selected mode can be empty.
+        #[qinvokable]
+        fn create_network(
+            self: Pin<&mut AppController>,
+            name: &QString,
+            forward_mode: &QString,
+            bridge_name: &QString,
+            ip_address: &QString,
+            ip_netmask: &QString,
+            dhcp_enabled: bool,
+            dhcp_start: &QString,
+            dhcp_end: &QString,
+        );
+
+        /// Rename a shutoff VM. Libvirt requires the domain to be undefined
+        /// and redefined with a new <name>, so the VM must not be running.
+        #[qinvokable]
+        fn rename_vm(
+            self: Pin<&mut AppController>,
+            uuid: &QString,
+            new_name: &QString,
+        );
+
+        /// Delete (undefine) a VM. If `delete_storage` is true, all
+        /// non-cdrom disk volumes backing the VM are also removed.
+        #[qinvokable]
+        fn delete_vm(
+            self: Pin<&mut AppController>,
+            uuid: &QString,
+            delete_storage: bool,
+        );
+
+        /// Clone a shutoff VM. If `full_clone` is true, disk images are
+        /// copied via `qemu-img convert`; otherwise linked clones with
+        /// backing stores are created via `qemu-img create -b`.
+        #[qinvokable]
+        fn clone_vm(
+            self: Pin<&mut AppController>,
+            uuid: &QString,
+            new_name: &QString,
+            full_clone: bool,
+        );
+
+        /// Create a new VM. All enum-shaped fields come in as strings that
+        /// are parsed on the Rust side. Empty `iso_path` / `os_variant_id`
+        /// map to `None`. On success the VM list is refreshed.
+        #[qinvokable]
+        fn create_vm(
+            self: Pin<&mut AppController>,
+            name: &QString,
+            vcpus: u32,
+            memory_mib: u64,
+            disk_size_gib: u64,
+            disk_format: &QString,
+            firmware: &QString,
+            iso_path: &QString,
+            net_source_type: &QString,
+            net_source_value: &QString,
+            net_model: &QString,
+            tpm_model: &QString,
+            os_variant_id: &QString,
+        );
     }
 
     impl cxx_qt::Threading for AppController {}
@@ -100,8 +208,24 @@ use std::time::Duration;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QStringList};
 use krustyvman_backend::{
-    connection::list_all_vms, domain, error::AppError, network::list_all_networks,
-    storage::list_all_pools,
+    connection::list_all_vms,
+    domain,
+    domain_xml::{create_vm as backend_create_vm, NewVmParams},
+    error::AppError,
+    network::{
+        create_network as backend_create_network, delete_network as backend_delete_network,
+        list_all_networks, start_network as backend_start_network,
+        stop_network as backend_stop_network,
+    },
+    storage::{
+        create_pool as backend_create_pool, delete_pool as backend_delete_pool, list_all_pools,
+        refresh_pool as backend_refresh_pool, start_pool as backend_start_pool,
+        stop_pool as backend_stop_pool,
+    },
+    types::{
+        DiskFormat, FirmwareType, ForwardMode, NetworkCreateParams, NetworkModel,
+        NetworkSourceType, NewVmNetworkConfig, PoolCreateParams, TpmModel,
+    },
 };
 
 fn to_qstringlist<I: IntoIterator<Item = String>>(iter: I) -> QStringList {
@@ -293,8 +417,271 @@ impl qobject::AppController {
         self.run_action("resume_vm", uuid, domain::resume_vm);
     }
 
+    pub fn wake_vm(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("wake_vm", uuid, domain::wake_vm);
+    }
+
     pub fn reboot_vm(self: Pin<&mut Self>, uuid: &QString) {
         self.run_action("reboot_vm", uuid, domain::reboot_vm);
+    }
+
+    pub fn start_pool(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("start_pool", uuid, backend_start_pool);
+    }
+
+    pub fn stop_pool(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("stop_pool", uuid, backend_stop_pool);
+    }
+
+    pub fn refresh_pool(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("refresh_pool", uuid, backend_refresh_pool);
+    }
+
+    pub fn delete_pool(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("delete_pool", uuid, backend_delete_pool);
+    }
+
+    pub fn create_pool(
+        mut self: Pin<&mut Self>,
+        name: &QString,
+        pool_type: &QString,
+        target_path: &QString,
+        source_device: &QString,
+        source_host: &QString,
+        source_dir: &QString,
+        source_name: &QString,
+        source_format: &QString,
+    ) {
+        let uri = self.as_ref().current_uri().to_string();
+        let name_s = name.to_string();
+        let pool_type_s = pool_type.to_string();
+        log::info!("AppController::create_pool name={name_s} type={pool_type_s}");
+        let params = PoolCreateParams {
+            target_path: target_path.to_string(),
+            source_device: source_device.to_string(),
+            source_host: source_host.to_string(),
+            source_dir: source_dir.to_string(),
+            source_name: source_name.to_string(),
+            source_format: source_format.to_string(),
+        };
+        match backend_create_pool(&uri, &name_s, &pool_type_s, &params) {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+            }
+            Err(e) => {
+                let msg = format!("create_pool: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
+        self.refresh();
+    }
+
+    pub fn start_network(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("start_network", uuid, backend_start_network);
+    }
+
+    pub fn stop_network(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("stop_network", uuid, backend_stop_network);
+    }
+
+    pub fn delete_network(self: Pin<&mut Self>, uuid: &QString) {
+        self.run_action("delete_network", uuid, backend_delete_network);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_network(
+        mut self: Pin<&mut Self>,
+        name: &QString,
+        forward_mode: &QString,
+        bridge_name: &QString,
+        ip_address: &QString,
+        ip_netmask: &QString,
+        dhcp_enabled: bool,
+        dhcp_start: &QString,
+        dhcp_end: &QString,
+    ) {
+        let uri = self.as_ref().current_uri().to_string();
+        let name_s = name.to_string();
+        log::info!("AppController::create_network name={name_s}");
+        let params = NetworkCreateParams {
+            name: name_s,
+            forward_mode: ForwardMode::from_str(&forward_mode.to_string()),
+            bridge_name: bridge_name.to_string(),
+            ip_address: ip_address.to_string(),
+            ip_netmask: ip_netmask.to_string(),
+            dhcp_enabled,
+            dhcp_start: dhcp_start.to_string(),
+            dhcp_end: dhcp_end.to_string(),
+        };
+        match backend_create_network(&uri, &params) {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+            }
+            Err(e) => {
+                let msg = format!("create_network: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
+        self.refresh();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_vm(
+        mut self: Pin<&mut Self>,
+        name: &QString,
+        vcpus: u32,
+        memory_mib: u64,
+        disk_size_gib: u64,
+        disk_format: &QString,
+        firmware: &QString,
+        iso_path: &QString,
+        net_source_type: &QString,
+        net_source_value: &QString,
+        net_model: &QString,
+        tpm_model: &QString,
+        os_variant_id: &QString,
+    ) {
+        let uri = self.as_ref().current_uri().to_string();
+        let name_s = name.to_string();
+        log::info!("AppController::create_vm name={name_s} uri={uri}");
+
+        let disk_format = match disk_format.to_string().as_str() {
+            "raw" => DiskFormat::Raw,
+            _ => DiskFormat::Qcow2,
+        };
+        let firmware = FirmwareType::from_str(&firmware.to_string());
+        let source_type = match net_source_type.to_string().as_str() {
+            "bridge" => NetworkSourceType::Bridge,
+            "macvtap" => NetworkSourceType::Macvtap,
+            "vdpa" => NetworkSourceType::Vdpa,
+            _ => NetworkSourceType::VirtualNetwork,
+        };
+        let model = match net_model.to_string().as_str() {
+            "e1000" => NetworkModel::E1000,
+            "e1000e" => NetworkModel::E1000e,
+            "rtl8139" => NetworkModel::Rtl8139,
+            "vmxnet3" => NetworkModel::Vmxnet3,
+            _ => NetworkModel::Virtio,
+        };
+        let tpm_model = match tpm_model.to_string().as_str() {
+            "tpm-crb" => Some(TpmModel::Crb),
+            "tpm-tis" => Some(TpmModel::Tis),
+            _ => None,
+        };
+        let iso = {
+            let s = iso_path.to_string();
+            if s.is_empty() { None } else { Some(s) }
+        };
+        let os_id = {
+            let s = os_variant_id.to_string();
+            if s.is_empty() { None } else { Some(s) }
+        };
+
+        let params = NewVmParams {
+            name: name_s,
+            vcpus,
+            memory_mib,
+            disk_size_gib,
+            disk_format,
+            iso_path: iso,
+            firmware,
+            network: NewVmNetworkConfig {
+                source_type,
+                source_value: net_source_value.to_string(),
+                model,
+            },
+            tpm_model,
+            os_variant_id: os_id,
+        };
+
+        match backend_create_vm(&uri, &params) {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+                log::info!("create_vm ok");
+            }
+            Err(e) => {
+                let msg = format!("create_vm: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
+        self.refresh();
+    }
+
+    pub fn rename_vm(mut self: Pin<&mut Self>, uuid: &QString, new_name: &QString) {
+        let uri = self.as_ref().current_uri().to_string();
+        let uuid_s = uuid.to_string();
+        let name_s = new_name.to_string();
+        log::info!("AppController::rename_vm uuid={uuid_s} new_name={name_s}");
+        match domain::rename_domain(&uri, &uuid_s, &name_s) {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+            }
+            Err(e) => {
+                let msg = format!("rename_vm: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
+        self.refresh();
+    }
+
+    pub fn delete_vm(
+        mut self: Pin<&mut Self>,
+        uuid: &QString,
+        delete_storage: bool,
+    ) {
+        let uri = self.as_ref().current_uri().to_string();
+        let uuid_s = uuid.to_string();
+        log::info!(
+            "AppController::delete_vm uuid={uuid_s} delete_storage={delete_storage}"
+        );
+        let result = if delete_storage {
+            match domain::get_vm_disk_paths(&uri, &uuid_s) {
+                Ok(paths) => domain::delete_vm_with_storage(&uri, &uuid_s, paths),
+                Err(e) => Err(e),
+            }
+        } else {
+            domain::delete_vm(&uri, &uuid_s)
+        };
+        match result {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+            }
+            Err(e) => {
+                let msg = format!("delete_vm: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
+        self.refresh();
+    }
+
+    pub fn clone_vm(
+        mut self: Pin<&mut Self>,
+        uuid: &QString,
+        new_name: &QString,
+        full_clone: bool,
+    ) {
+        let uri = self.as_ref().current_uri().to_string();
+        let uuid_s = uuid.to_string();
+        let name_s = new_name.to_string();
+        log::info!(
+            "AppController::clone_vm uuid={uuid_s} new_name={name_s} full={full_clone}"
+        );
+        match domain::clone_domain(&uri, &uuid_s, &name_s, full_clone) {
+            Ok(()) => {
+                self.as_mut().set_last_error(QString::default());
+            }
+            Err(e) => {
+                let msg = format!("clone_vm: {e}");
+                log::warn!("{msg}");
+                self.as_mut().set_last_error(QString::from(&msg));
+            }
+        }
+        self.refresh();
     }
 
     pub fn launch_console(self: Pin<&mut Self>, uuid: &QString) {

@@ -1,11 +1,11 @@
 [package]
 name = "krustyvman-app"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2021"
 description = "Qt6/Kirigami front-end for Krustyvman (work in progress, replaces the GTK4 binary)"
 
 [[bin]]
-name = "krustyvman-app"
+name = "krustyvman"
 path = "src/main.rs"
 
 [dependencies]

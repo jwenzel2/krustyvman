@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-VERSION="3.0.0"
+VERSION="3.0.1"
 NAME="krustyvman"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"

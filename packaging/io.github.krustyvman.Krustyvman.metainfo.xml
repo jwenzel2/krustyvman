@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.krustyvman.Krustyvman</id>
+  <name>Krustyvman</name>
+  <summary>QEMU/KVM Virtual Machine Manager</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+
+  <description>
+    <p>
+      Krustyvman is a desktop application for managing QEMU/KVM virtual machines
+      via libvirt. It provides a Qt6/Kirigami interface for creating, configuring,
+      and controlling VMs, storage pools, virtual networks, and snapshots.
+    </p>
+    <p>Features include:</p>
+    <ul>
+      <li>Full VM lifecycle management (create, start, stop, pause, reboot, clone, rename)</li>
+      <li>Embedded SPICE console viewer</li>
+      <li>Storage pool and volume management</li>
+      <li>Virtual network management</li>
+      <li>VM snapshots (create, revert, delete)</li>
+      <li>Live performance graphs (CPU, memory, disk, network)</li>
+      <li>VM backup and restore</li>
+      <li>Import VMware (.vmx/.ovf/.ova) and VirtualBox (.vbox) VMs</li>
+      <li>Raw XML editor for advanced configuration</li>
+      <li>Host device passthrough (PCI and USB)</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.krustyvman.Krustyvman.desktop</launchable>
+
+  <url type="homepage">https://github.com/jwenzel2/krustyvman</url>
+  <url type="bugtracker">https://github.com/jwenzel2/krustyvman/issues</url>
+
+  <provides>
+    <binary>krustyvman</binary>
+    <binary>krustyvman-viewer</binary>
+  </provides>
+
+  <requires>
+    <id>org.freedesktop.Platform</id>
+  </requires>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="3.0.0" date="2026-04-15">
+      <description>
+        <p>Major rewrite: GTK4/Libadwaita replaced with Qt6/Kirigami.
+        SPICE viewer rewritten to use spice-client-glib without GTK dependency.</p>
+      </description>
+    </release>
+  </releases>
+</component>

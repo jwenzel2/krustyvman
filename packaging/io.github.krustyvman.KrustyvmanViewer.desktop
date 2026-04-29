@@ -2,7 +2,7 @@
 Name=Krustyvman Viewer
 Comment=SPICE console viewer for Krustyvman
 Exec=krustyvman-viewer
-Icon=krustyvman
+Icon=io.github.krustyvman.Krustyvman
 Terminal=false
 Type=Application
 Categories=System;

@@ -46,6 +46,16 @@ pub fn resume_vm(uri: &str, uuid: &str) -> Result<(), AppError> {
     })
 }
 
+/// Wake a PM-suspended (S3/S4) VM. `virDomainResume` only works on
+/// `VIR_DOMAIN_PAUSED`; VMs in `VIR_DOMAIN_PMSUSPENDED` need
+/// `virDomainPMWakeup` instead.
+pub fn wake_vm(uri: &str, uuid: &str) -> Result<(), AppError> {
+    with_domain(uri, uuid, |domain| {
+        domain.pm_wakeup(0)?;
+        Ok(())
+    })
+}
+
 pub fn reboot_vm(uri: &str, uuid: &str) -> Result<(), AppError> {
     with_domain(uri, uuid, |domain| {
         domain.reboot(0)?;
@@ -167,32 +177,24 @@ pub fn launch_console(uri: &str, uuid: &str) -> Result<(), AppError> {
 
     match details.graphics {
         Some(ref g) if g.graphics_type == crate::types::GraphicsType::Spice => {
-            let port: i32 = match g.port {
-                Some(p) if p > 0 => p,
-                _ => {
-                    return Err(AppError::Io(std::io::Error::new(
-                        std::io::ErrorKind::Other,
-                        "SPICE port not yet allocated — is the VM running?",
-                    )))
-                }
-            };
-            // Resolve the host: treat 0.0.0.0 and empty as localhost
-            let host = g
-                .listen_address
-                .as_deref()
-                .map(|a: &str| if a == "0.0.0.0" || a.is_empty() { "127.0.0.1" } else { a })
-                .unwrap_or("127.0.0.1");
-
             let viewer = find_viewer_binary();
             eprintln!("krustyvman: launching viewer binary {}", viewer.display());
             log::debug!("Launching SPICE viewer: {}", viewer.display());
             let name = get_domain_name(uri, uuid)?;
             let mut cmd = std::process::Command::new(&viewer);
-            cmd.arg("--host").arg(host)
-                .arg("--port").arg(port.to_string())
-                .arg("--uri").arg(uri)
+            cmd.arg("--uri").arg(uri)
                 .arg("--uuid").arg(uuid)
                 .arg("--title").arg(format!("{name} — SPICE Console"));
+            if let Some(port) = g.port.filter(|p| *p > 0) {
+                // Resolve the host: treat 0.0.0.0 and empty as localhost.
+                let host = g
+                    .listen_address
+                    .as_deref()
+                    .map(|a: &str| if a == "0.0.0.0" || a.is_empty() { "127.0.0.1" } else { a })
+                    .unwrap_or("127.0.0.1");
+                cmd.arg("--host").arg(host)
+                    .arg("--port").arg(port.to_string());
+            }
             if let Some(ref pw) = g.password {
                 cmd.arg("--password").arg(pw);
             }

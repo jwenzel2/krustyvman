@@ -6,9 +6,14 @@
 
 pub mod app_controller;
 pub mod backup_controller;
+pub mod convert_controller;
+pub mod storage_controller;
 pub mod host_devices;
 pub mod host_info;
+pub mod network_details;
 pub mod os_catalog;
 pub mod perf_series;
+pub mod pool_details;
 pub mod snapshots;
 pub mod vm_details;
+pub mod volumes;

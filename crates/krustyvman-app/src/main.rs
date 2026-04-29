@@ -7,6 +7,10 @@ mod bridge;
 // → rcc → cargo pipeline works end-to-end against the system Qt 6.11 and
 // that Rust QObjects exposed via cxx-qt are reachable from QML.
 
+unsafe extern "C" {
+    fn krustyvman_set_app_icon();
+}
+
 use cxx_qt_lib::{QString, QUrl, QQmlApplicationEngine};
 use cxx_qt_lib_extras::QApplication;
 
@@ -30,6 +34,9 @@ fn main() {
         app_pin
             .as_mut()
             .set_organization_domain(&QString::from("io.github.krustyvman"));
+        unsafe {
+            krustyvman_set_app_icon();
+        }
     }
 
     let mut engine = QQmlApplicationEngine::new();

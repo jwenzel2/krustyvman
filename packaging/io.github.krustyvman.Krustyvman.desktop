@@ -2,8 +2,8 @@
 Name=Krustyvman
 Comment=QEMU/KVM Virtual Machine Manager
 Exec=krustyvman
-Icon=krustyvman
+Icon=io.github.krustyvman.Krustyvman
 Terminal=false
 Type=Application
-Categories=System;Emulator;
+Categories=System;Emulator;Qt;KDE;
 StartupWMClass=krustyvman
