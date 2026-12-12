@@ -1,22 +1,45 @@
 # Maintainer: Jeremiah Wenzel <jeremiah@krustyvman>
+#
+# Build with packaging/build-pkg.sh, which tars up the working tree as
+# $pkgname-$pkgver.tar.gz next to this file and runs makepkg.
+
 pkgname=krustyvman
 pkgver=3.0.1
 pkgrel=1
-pkgdesc="Qt6/Kirigami virtual machine manager for QEMU/KVM via libvirt"
+pkgdesc="KDE/Qt6 virtual machine manager for QEMU/KVM via libvirt, with a SPICE console viewer"
 arch=('x86_64')
 url="https://github.com/jwenzel2/krustyvman"
 license=('MIT')
 depends=(
+    # Qt / KDE runtime
     'qt6-base'
     'qt6-declarative'
     'qt6-charts'
     'kirigami'
-    'kirigami-addons'
-    'ki18n'
-    'libvirt'
-    'spice-gtk'
+    'qqc2-desktop-style'   # org.kde.desktop Qt Quick Controls style
+    'breeze-icons'         # icon theme the UI is designed against
+    'hicolor-icon-theme'
+    # Virtualisation
+    'libvirt'              # libvirt.so, plus virsh for text consoles
+    'spice-gtk'            # libspice-client-glib for the console viewer
+    'glib2'
+    'qemu-img'             # disk creation, conversion and import
+    'libosinfo'            # osinfo-query: OS catalog for new VMs
+    'osinfo-db'
+    'tar'
+    'gcc-libs'
+    'glibc'
 )
-makedepends=('rust' 'cargo' 'pkg-config' 'imagemagick')
+makedepends=('rust' 'pkg-config' 'imagemagick')
+optdepends=(
+    'qemu-desktop: run virtual machines on this host'
+    'edk2-ovmf: UEFI firmware for VMs'
+    'swtpm: emulated TPM 2.0 (Windows 11 and other TPM guests)'
+    'dnsmasq: NAT/routed virtual networks'
+    'konsole: open guest serial/text consoles from the viewer'
+    'virt-viewer: consoles for VMs that use VNC instead of SPICE'
+    'pigz: faster VM backup/restore compression'
+)
 # LTO strips cxx-qt-lib's cross-language bridge symbols — the Rust rlib
 # references C++ shim objects that LTO can't see through. Without !lto
 # the final link fails with undefined cxxbridge1$... symbols.
@@ -24,18 +47,31 @@ options=('!lto')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
+prepare() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
 build() {
     cd "$pkgname-$pkgver"
-    cargo build --release -p krustyvman-app -p krustyvman-viewer
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release -p krustyvman-app -p krustyvman-viewer
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo test --frozen --release -p krustyvman-backend -p krustyvman-app -p krustyvman-viewer
 }
 
 package() {
     cd "$pkgname-$pkgver"
 
-    install -Dm755 target/release/krustyvman \
-        "$pkgdir/usr/bin/krustyvman"
-    install -Dm755 target/release/krustyvman-viewer \
-        "$pkgdir/usr/bin/krustyvman-viewer"
+    install -Dm755 target/release/krustyvman "$pkgdir/usr/bin/krustyvman"
+    install -Dm755 target/release/krustyvman-viewer "$pkgdir/usr/bin/krustyvman-viewer"
 
     install -Dm644 packaging/io.github.krustyvman.Krustyvman.desktop \
         "$pkgdir/usr/share/applications/io.github.krustyvman.Krustyvman.desktop"
@@ -44,12 +80,13 @@ package() {
     install -Dm644 packaging/io.github.krustyvman.Krustyvman.metainfo.xml \
         "$pkgdir/usr/share/metainfo/io.github.krustyvman.Krustyvman.metainfo.xml"
 
-    for size in 256 512; do
-        install -dm755 "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps"
-        magick icon.png -resize "${size}x${size}" \
-            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/io.github.krustyvman.Krustyvman.png"
-        install -Dm644 \
-            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/io.github.krustyvman.Krustyvman.png" \
-            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/krustyvman.png"
+    for size in 16 22 32 48 64 128 256 512; do
+        local dir="$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps"
+        install -dm755 "$dir"
+        magick icon.png -resize "${size}x${size}" "$dir/io.github.krustyvman.Krustyvman.png"
     done
+
+    if [[ -f LICENSE ]]; then
+        install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    fi
 }

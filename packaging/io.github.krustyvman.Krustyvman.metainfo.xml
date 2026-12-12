@@ -15,7 +15,7 @@
     <p>Features include:</p>
     <ul>
       <li>Full VM lifecycle management (create, start, stop, pause, reboot, clone, rename)</li>
-      <li>Embedded SPICE console viewer</li>
+      <li>SPICE console viewer with virt-manager's console features (power menu, send keys, USB redirection, screenshots, fullscreen, auto-resize, clipboard sharing, text consoles)</li>
       <li>Storage pool and volume management</li>
       <li>Virtual network management</li>
       <li>VM snapshots (create, revert, delete)</li>
@@ -37,13 +37,19 @@
     <binary>krustyvman-viewer</binary>
   </provides>
 
-  <requires>
-    <id>org.freedesktop.Platform</id>
-  </requires>
-
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="3.0.1" date="2026-12-12">
+      <description>
+        <p>Native KDE look and feel (Breeze style and icons, Kirigami lists and forms).
+        The SPICE console viewer gains the virt-manager console feature set: full
+        power menu (reboot, shut down, force reset, force off, save), live VM state,
+        fullscreen toolbar, keyboard grab, text consoles, password prompt and
+        guest-agent aware auto-resize and clipboard sharing. New VMs use
+        virt-manager's default hardware configuration.</p>
+      </description>
+    </release>
     <release version="3.0.0" date="2026-04-15">
       <description>
         <p>Major rewrite: GTK4/Libadwaita replaced with Qt6/Kirigami.
