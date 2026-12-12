@@ -31,7 +31,8 @@ impl Args {
         let mut host: Option<String> = None;
         let mut port: Option<String> = None;
         let mut password = String::new();
-        let mut title = "VM Console — SPICE".to_string();
+        // Empty means "derive from the domain" ('<name> on QEMU/KVM').
+        let mut title = String::new();
         let mut uri = String::new();
         let mut uuid = String::new();
 

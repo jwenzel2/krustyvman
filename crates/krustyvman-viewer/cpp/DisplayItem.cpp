@@ -3,7 +3,9 @@
 #include "DisplayItem.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QFocusEvent>
 #include <QPainter>
+#include <QQuickWindow>
 #include <QWheelEvent>
 
 // Translate a Qt nativeScanCode to a PC XT scancode for SPICE.
@@ -270,7 +272,49 @@ QPoint DisplayItem::toFrameCoords(const QPointF &pos) const {
     return QPoint(qBound(0, x, fw - 1), qBound(0, y, fh - 1));
 }
 
+void DisplayItem::setGrabKeyboardEnabled(bool e) {
+    if (e == m_grabKeyboardEnabled) return;
+    m_grabKeyboardEnabled = e;
+    if (!e) releaseKeyboardGrab();
+    emit grabKeyboardEnabledChanged();
+}
+
+void DisplayItem::tryGrabKeyboard() {
+    if (!m_grabKeyboardEnabled || m_keyboardGrabbed) return;
+    QQuickWindow *w = window();
+    if (!w) return;
+    // Returns false on platforms without client-initiated grabs (Wayland);
+    // in that case we simply don't claim to have grabbed anything.
+    if (w->setKeyboardGrabEnabled(true)) {
+        m_keyboardGrabbed = true;
+        emit keyboardGrabbedChanged();
+    }
+}
+
+void DisplayItem::releaseKeyboardGrab() {
+    m_chordArmed = false;
+    if (!m_keyboardGrabbed) return;
+    if (QQuickWindow *w = window())
+        w->setKeyboardGrabEnabled(false);
+    m_keyboardGrabbed = false;
+    emit keyboardGrabbedChanged();
+}
+
+void DisplayItem::releaseHeldKeys() {
+    const auto held = m_heldKeys;
+    m_heldKeys.clear();
+    for (quint32 xt : held)
+        emit keyReleased(static_cast<int>(xt));
+}
+
+void DisplayItem::focusOutEvent(QFocusEvent *event) {
+    releaseHeldKeys();
+    releaseKeyboardGrab();
+    QQuickPaintedItem::focusOutEvent(event);
+}
+
 void DisplayItem::mousePressEvent(QMouseEvent *event) {
+    tryGrabKeyboard();
     QMutexLocker lock(&m_mutex);
     QPoint p = toFrameCoords(event->position());
     lock.unlock();
@@ -305,9 +349,24 @@ void DisplayItem::wheelEvent(QWheelEvent *event) {
     event->accept();
 }
 
+static bool isCtrl(quint32 xt) { return xt == 0x1d || xt == 0xe01d; }
+static bool isAlt(quint32 xt) { return xt == 0x38 || xt == 0xe038; }
+
 void DisplayItem::keyPressEvent(QKeyEvent *event) {
     const quint32 xt = evdevToXt(event->nativeScanCode());
     if (xt != 0) {
+        if (!event->isAutoRepeat()) {
+            m_heldKeys.insert(xt);
+            // Arm the release chord only while nothing but Ctrl/Alt is held.
+            bool onlyModifiers = true;
+            bool ctrl = false, alt = false;
+            for (quint32 k : std::as_const(m_heldKeys)) {
+                ctrl |= isCtrl(k);
+                alt |= isAlt(k);
+                onlyModifiers &= isCtrl(k) || isAlt(k);
+            }
+            m_chordArmed = onlyModifiers && ctrl && alt;
+        }
         emit keyPressed(static_cast<int>(xt));
     }
     event->accept();
@@ -316,6 +375,20 @@ void DisplayItem::keyPressEvent(QKeyEvent *event) {
 void DisplayItem::keyReleaseEvent(QKeyEvent *event) {
     const quint32 xt = evdevToXt(event->nativeScanCode());
     if (xt != 0) {
+        if (!event->isAutoRepeat()) {
+            m_heldKeys.remove(xt);
+            if (m_chordArmed && m_keyboardGrabbed && (isCtrl(xt) || isAlt(xt))) {
+                // Ctrl+Alt pressed and released on its own: give the
+                // keyboard back to the host. The guest still gets the
+                // releases so its modifier state stays consistent.
+                emit keyReleased(static_cast<int>(xt));
+                releaseHeldKeys();
+                releaseKeyboardGrab();
+                event->accept();
+                return;
+            }
+            m_chordArmed = false;
+        }
         emit keyReleased(static_cast<int>(xt));
     }
     event->accept();

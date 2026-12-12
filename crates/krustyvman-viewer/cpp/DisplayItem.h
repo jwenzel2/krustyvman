@@ -9,6 +9,7 @@
 
 #include <QImage>
 #include <QMutex>
+#include <QSet>
 #include <QQuickPaintedItem>
 
 class DisplayItem : public QQuickPaintedItem {
@@ -20,6 +21,12 @@ class DisplayItem : public QQuickPaintedItem {
     Q_PROPERTY(int scaleMode READ scaleMode WRITE setScaleMode NOTIFY scaleModeChanged)
     Q_PROPERTY(double zoomFactor READ zoomFactor WRITE setZoomFactor NOTIFY zoomFactorChanged)
     Q_PROPERTY(bool fullscreenActive READ fullscreenActive WRITE setFullscreenActive NOTIFY fullscreenActiveChanged)
+    // virt-manager style keyboard grab: when enabled, clicking into the
+    // display grabs the keyboard so host shortcuts reach the guest; pressing
+    // and releasing Ctrl+Alt releases it. Only effective where the platform
+    // supports grabs (X11) — keyboardGrabbed reports what actually happened.
+    Q_PROPERTY(bool grabKeyboardEnabled READ grabKeyboardEnabled WRITE setGrabKeyboardEnabled NOTIFY grabKeyboardEnabledChanged)
+    Q_PROPERTY(bool keyboardGrabbed READ keyboardGrabbed NOTIFY keyboardGrabbedChanged)
 
 public:
     enum ScaleMode {
@@ -46,6 +53,12 @@ public:
     bool fullscreenActive() const { return m_fullscreenActive; }
     void setFullscreenActive(bool f);
 
+    bool grabKeyboardEnabled() const { return m_grabKeyboardEnabled; }
+    void setGrabKeyboardEnabled(bool e);
+    bool keyboardGrabbed() const { return m_keyboardGrabbed; }
+
+    Q_INVOKABLE void releaseKeyboardGrab();
+
     /// Save the current framebuffer to an image file. Format inferred from
     /// extension (png/jpg/bmp). Returns true on success.
     Q_INVOKABLE bool saveScreenshot(const QString &path);
@@ -60,6 +73,8 @@ signals:
     void scaleModeChanged();
     void zoomFactorChanged();
     void fullscreenActiveChanged();
+    void grabKeyboardEnabledChanged();
+    void keyboardGrabbedChanged();
     void doRepaint(); // internal: cross-thread repaint trigger
 
     // Input forwarding signals (connected in QML to ViewerController).
@@ -79,6 +94,7 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
 
 private slots:
     void onDoRepaint();
@@ -89,12 +105,21 @@ private:
     QRectF destRect() const;
     QPoint toFrameCoords(const QPointF &pos) const;
     bool shouldScaleFit() const;
+    void tryGrabKeyboard();
+    void releaseHeldKeys();
 
     QImage m_image;
     mutable QMutex m_mutex;
     int m_scaleMode = ScaleAlways;
     double m_zoomFactor = 1.0;
     bool m_fullscreenActive = false;
+    bool m_grabKeyboardEnabled = true;
+    bool m_keyboardGrabbed = false;
+    // XT scancodes currently held down in the guest, so we can release them
+    // when focus leaves (otherwise Alt+Tab away leaves Alt stuck down).
+    QSet<quint32> m_heldKeys;
+    // Ctrl+Alt release-grab chord tracking.
+    bool m_chordArmed = false;
     static DisplayItem *s_instance;
 };
 

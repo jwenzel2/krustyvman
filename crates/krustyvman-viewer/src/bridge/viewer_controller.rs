@@ -31,6 +31,26 @@ pub mod qobject {
         #[qproperty(bool, share_clipboard)]
         #[qproperty(QStringList, usb_device_descriptions)]
         #[qproperty(QStringList, usb_device_connected)]
+        /// Window title requested by the launcher (`--title`), falling back
+        /// to "<name> on <hypervisor>" like virt-manager.
+        #[qproperty(QString, window_title)]
+        #[qproperty(QString, vm_name)]
+        /// Live libvirt domain state, polled once a second: one of
+        /// "running", "blocked", "paused", "shutdown" (shutting down),
+        /// "shutoff", "crashed", "pmsuspended" or "unknown".
+        #[qproperty(QString, vm_state)]
+        /// True when the domain has a managed-save image ("Save" was used);
+        /// Run then restores the saved memory state instead of booting.
+        #[qproperty(bool, has_managed_save)]
+        /// True while we are waiting for the SPICE endpoint or handshaking.
+        #[qproperty(bool, connecting)]
+        /// The SPICE server rejected the password — QML shows a prompt and
+        /// calls `submitPassword`.
+        #[qproperty(bool, auth_required)]
+        /// Text consoles (pty serial/console devices) the guest exposes,
+        /// as libvirt device aliases (e.g. "serial0") and display labels.
+        #[qproperty(QStringList, text_console_aliases)]
+        #[qproperty(QStringList, text_console_labels)]
         type ViewerController = super::ViewerControllerRust;
 
         /// Reads connection params from KV_HOST/KV_PORT/KV_PASSWORD/KV_URI/KV_UUID
@@ -54,6 +74,31 @@ pub mod qobject {
         fn action_force_reboot(self: Pin<&mut ViewerController>);
         #[qinvokable]
         fn action_snapshot(self: Pin<&mut ViewerController>);
+        /// Hard reset (virDomainReset) — virt-manager's "Force Reset".
+        #[qinvokable]
+        fn action_force_reset(self: Pin<&mut ViewerController>);
+        /// Managed save: write guest memory to disk and stop the domain.
+        #[qinvokable]
+        fn action_save(self: Pin<&mut ViewerController>);
+
+        /// Hand a view over to the Krustyvman manager window: "manager",
+        /// "details", "snapshots", "clone" or "delete".
+        #[qinvokable]
+        fn open_in_manager(self: Pin<&mut ViewerController>, view: &QString);
+
+        /// Open the text console at `index` (see `text_console_aliases`) in a
+        /// terminal emulator via `virsh console`.
+        #[qinvokable]
+        fn open_text_console(self: Pin<&mut ViewerController>, index: i32);
+
+        /// Retry the SPICE handshake with a user-supplied password after the
+        /// server rejected the stored one.
+        #[qinvokable]
+        fn submit_password(self: Pin<&mut ViewerController>, password: &QString);
+
+        /// Drop the current SPICE session and connect again.
+        #[qinvokable]
+        fn reconnect(self: Pin<&mut ViewerController>);
 
         #[qinvokable]
         fn send_key(self: Pin<&mut ViewerController>, scancode: u32, press: bool);
@@ -127,8 +172,21 @@ pub struct ViewerControllerRust {
     share_clipboard: bool,
     usb_device_descriptions: QStringList,
     usb_device_connected: QStringList,
+    window_title: QString,
+    vm_name: QString,
+    vm_state: QString,
+    has_managed_save: bool,
+    connecting: bool,
+    auth_required: bool,
+    text_console_aliases: QStringList,
+    text_console_labels: QStringList,
     // Non-property fields.
     spice_handle: Option<spice::SpiceHandle>,
+    /// Last SPICE endpoint we connected to, for password retries and
+    /// manual reconnects.
+    last_endpoint: Option<(String, u32, String)>,
+    /// Rust-side copy of `text_console_aliases` for lookups.
+    console_aliases: Vec<String>,
     uri: String,
     uuid: String,
     session_generation: u64,
@@ -149,7 +207,17 @@ impl Default for ViewerControllerRust {
             share_clipboard: false,
             usb_device_descriptions: QStringList::default(),
             usb_device_connected: QStringList::default(),
+            window_title: QString::from("Krustyvman Viewer"),
+            vm_name: QString::default(),
+            vm_state: QString::from("unknown"),
+            has_managed_save: false,
+            connecting: false,
+            auth_required: false,
+            text_console_aliases: QStringList::default(),
+            text_console_labels: QStringList::default(),
             spice_handle: None,
+            last_endpoint: None,
+            console_aliases: Vec::new(),
             uri: String::new(),
             uuid: String::new(),
             session_generation: 0,
@@ -263,6 +331,172 @@ fn domain_is_running(uri: &str, uuid: &str) -> bool {
     running
 }
 
+/// Map a raw `virDomainState` to the string vocabulary QML uses.
+fn state_name(state: u32) -> &'static str {
+    match state {
+        1 => "running",
+        2 => "blocked",
+        3 => "paused",
+        4 => "shutdown",
+        5 => "shutoff",
+        6 => "crashed",
+        7 => "pmsuspended",
+        _ => "unknown",
+    }
+}
+
+/// States in which the guest has a live display we can attach to.
+fn state_is_active(state: &str) -> bool {
+    matches!(state, "running" | "blocked" | "paused" | "shutdown" | "pmsuspended")
+}
+
+/// Static-ish facts about the domain the viewer shows in its chrome.
+struct DomainInfo {
+    name: String,
+    hypervisor: String,
+    /// (alias, label) for every pty-backed serial/console device.
+    text_consoles: Vec<(String, String)>,
+}
+
+/// Human-readable hypervisor label, as virt-manager prints it in titles
+/// ("QEMU/KVM", "QEMU/KVM User session", "Xen", …).
+fn hypervisor_label(uri: &str) -> String {
+    let scheme = uri.split(':').next().unwrap_or("");
+    let driver = scheme.split('+').next().unwrap_or(scheme);
+    let session = uri.ends_with("/session");
+    let host = uri
+        .split("//")
+        .nth(1)
+        .and_then(|rest| rest.split('/').next())
+        .filter(|h| !h.is_empty());
+    let base = match driver {
+        "qemu" => "QEMU/KVM",
+        "xen" => "Xen",
+        "lxc" => "LXC",
+        "vbox" => "VirtualBox",
+        "bhyve" => "bhyve",
+        "" => "libvirt",
+        other => other,
+    };
+    let mut label = base.to_string();
+    if session {
+        label.push_str(" User session");
+    }
+    if let Some(h) = host {
+        label.push_str(": ");
+        label.push_str(h);
+    }
+    label
+}
+
+/// Find pty serial/console devices in live domain XML. Only devices that
+/// libvirt has given an alias can be opened with `virsh console --devname`.
+fn parse_text_consoles(xml: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for kind in ["serial", "console"] {
+        let open = format!("<{kind} ");
+        let close = format!("</{kind}>");
+        let mut from = 0usize;
+        while let Some(rel) = xml[from..].find(&open) {
+            let start = from + rel;
+            let Some(end_rel) = xml[start..].find(&close) else { break };
+            let block = &xml[start..start + end_rel];
+            from = start + end_rel + close.len();
+
+            let tag_end = block.find('>').unwrap_or(block.len());
+            let tag = &block[..tag_end];
+            if extract_attr(tag, "type").as_deref() != Some("pty") {
+                continue;
+            }
+            let Some(alias) = block
+                .find("<alias ")
+                .and_then(|i| extract_attr(&block[i..], "name"))
+            else {
+                continue;
+            };
+            // <console> usually mirrors serial0 — list each alias once.
+            if out.iter().any(|(a, _)| *a == alias) {
+                continue;
+            }
+            let target_type = block
+                .find("<target ")
+                .and_then(|i| extract_attr(&block[i..], "type"));
+            let label = match (kind, target_type.as_deref()) {
+                ("serial", _) => format!("Serial {}", out.len() + 1),
+                (_, Some("virtio")) => format!("Text Console {} (virtio)", out.len() + 1),
+                _ => format!("Text Console {}", out.len() + 1),
+            };
+            out.push((alias, label));
+        }
+    }
+    out
+}
+
+fn fetch_domain_info(uri: &str, uuid: &str) -> Option<DomainInfo> {
+    let mut conn = virt::connect::Connect::open(Some(uri)).ok()?;
+    let result = (|| {
+        let domain = virt::domain::Domain::lookup_by_uuid_string(&conn, uuid).ok()?;
+        let name = domain.get_name().ok()?;
+        let xml = domain.get_xml_desc(0).unwrap_or_default();
+        Some(DomainInfo {
+            name,
+            hypervisor: hypervisor_label(uri),
+            text_consoles: parse_text_consoles(&xml),
+        })
+    })();
+    let _ = conn.close();
+    result
+}
+
+/// Locate the Krustyvman manager binary: next to the viewer first (cargo
+/// target dir / packaged install), then `$PATH`.
+fn find_manager_binary() -> std::path::PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let candidate = dir.join("krustyvman");
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    std::path::PathBuf::from("krustyvman")
+}
+
+/// Pick a terminal emulator and the flag it uses to run a command.
+/// Konsole first (this is a KDE app), then `$TERMINAL`, then common fallbacks.
+fn find_terminal() -> Option<(String, &'static str)> {
+    fn on_path(bin: &str) -> bool {
+        if bin.contains('/') {
+            return std::path::Path::new(bin).is_file();
+        }
+        std::env::var_os("PATH")
+            .map(|paths| std::env::split_paths(&paths).any(|d| d.join(bin).is_file()))
+            .unwrap_or(false)
+    }
+    if on_path("konsole") {
+        return Some(("konsole".into(), "-e"));
+    }
+    if let Ok(t) = std::env::var("TERMINAL") {
+        if !t.is_empty() && on_path(&t) {
+            return Some((t, "-e"));
+        }
+    }
+    for (bin, flag) in [
+        ("kgx", "--"),
+        ("gnome-terminal", "--"),
+        ("xfce4-terminal", "-x"),
+        ("alacritty", "-e"),
+        ("kitty", "--"),
+        ("foot", "--"),
+        ("xterm", "-e"),
+    ] {
+        if on_path(bin) {
+            return Some((bin.into(), flag));
+        }
+    }
+    None
+}
+
 fn wait_for_spice(uri: &str, uuid: &str, timeout_secs: u64) -> Option<(String, u32, String)> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     let mut conn = virt::connect::Connect::open(Some(uri)).ok();
@@ -328,13 +562,19 @@ impl qobject::ViewerController {
         let pw_s = std::env::var("KV_PASSWORD").unwrap_or_default();
         let uri_s = std::env::var("KV_URI").unwrap_or_default();
         let uuid_s = std::env::var("KV_UUID").unwrap_or_default();
+        let title_s = std::env::var("KV_TITLE").unwrap_or_default();
 
         self.as_mut().rust_mut().uri = uri_s.clone();
         self.as_mut().rust_mut().uuid = uuid_s.clone();
+        if !title_s.is_empty() {
+            self.as_mut().set_window_title(QString::from(&title_s));
+        }
 
-        // Diagnose the single most common reason agent features never come
-        // online: the VM has no SPICE agent channel in its libvirt XML.
-        if !uri_s.is_empty() && !uuid_s.is_empty() {
+        let have_domain = !uri_s.is_empty() && !uuid_s.is_empty();
+
+        if have_domain {
+            // Diagnose the single most common reason agent features never
+            // come online: the VM has no SPICE agent channel in its XML.
             let has_channel = domain_has_spicevmc_channel(&uri_s, &uuid_s).unwrap_or(true);
             self.as_mut().set_agent_channel_configured(has_channel);
             if !has_channel {
@@ -345,51 +585,192 @@ impl qobject::ViewerController {
                      disabled until the domain XML is updated."
                 );
             }
-        }
 
-        // If we know the target VM and it isn't running, show the
-        // powered-off overlay instead of hanging on "Connecting…" while a
-        // SPICE connect tries to reach a port that won't answer.
-        if !uri_s.is_empty() && !uuid_s.is_empty() && !domain_is_running(&uri_s, &uuid_s) {
-            self.as_mut().set_connected(false);
-            self.as_mut()
-                .set_status_text(QString::from("Disconnected"));
-            return;
-        }
+            self.as_mut().refresh_domain_info_sync(title_s.is_empty());
+            self.as_mut().start_state_poller();
 
-        if !uri_s.is_empty() && !uuid_s.is_empty() {
-            let qt_thread = self.as_ref().qt_thread();
-            self.as_mut()
-                .set_status_text(QString::from("Waiting for SPICE…"));
-            std::thread::spawn(move || {
-                // Even when libvirt already reports a SPICE port, the server
-                // may still be coming up. Give it a short settling delay, then
-                // poll until the endpoint is visible and connect once.
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                if let Some((host, port, password)) = wait_for_spice(&uri_s, &uuid_s, 30) {
-                    let _ = qt_thread.queue(move |mut qobj| {
-                        qobj.as_mut().reconnect_spice(&host, port, &password);
-                    });
-                } else {
-                    let _ = qt_thread.queue(|mut qobj| {
-                        qobj.as_mut()
-                            .set_status_text(QString::from("No SPICE endpoint"));
-                    });
-                }
-            });
+            // If the VM isn't running, show the powered-off page instead of
+            // hanging on "Connecting…" against a port that won't answer.
+            // The state poller connects automatically once it starts.
+            if !domain_is_running(&uri_s, &uuid_s) {
+                self.as_mut().set_connected(false);
+                self.as_mut().set_status_text(QString::from("Disconnected"));
+                return;
+            }
+
+            self.as_mut().begin_connect(500);
             return;
         }
 
         match (host_s.as_deref(), port_n) {
             (Some(host), Some(port)) => self.as_mut().reconnect_spice(host, port, &pw_s),
-            _ if !uri_s.is_empty() && !uuid_s.is_empty() => {
-                self.as_mut()
-                    .set_status_text(QString::from("No SPICE endpoint"));
-            }
             _ => {
                 self.as_mut()
                     .set_status_text(QString::from("Disconnected"));
             }
+        }
+    }
+
+    /// Re-read name, title and text consoles from libvirt. Used at startup
+    /// (blocking — it's one quick RPC) and after the guest boots, because
+    /// pty consoles only get aliases in the live XML.
+    fn refresh_domain_info_sync(mut self: Pin<&mut Self>, set_title: bool) {
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        if let Some(info) = fetch_domain_info(&uri, &uuid) {
+            self.as_mut().apply_domain_info(info, set_title);
+        }
+    }
+
+    fn refresh_domain_info_async(self: Pin<&mut Self>) {
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        let qt_thread = self.as_ref().qt_thread();
+        std::thread::spawn(move || {
+            if let Some(info) = fetch_domain_info(&uri, &uuid) {
+                let _ = qt_thread.queue(move |mut qobj| {
+                    qobj.as_mut().apply_domain_info(info, false);
+                });
+            }
+        });
+    }
+
+    fn apply_domain_info(mut self: Pin<&mut Self>, info: DomainInfo, set_title: bool) {
+        self.as_mut().set_vm_name(QString::from(&info.name));
+        if set_title {
+            let title = format!("{} on {}", info.name, info.hypervisor);
+            self.as_mut().set_window_title(QString::from(&title));
+        }
+        let mut aliases: QList<QString> = QList::default();
+        let mut labels: QList<QString> = QList::default();
+        for (alias, label) in &info.text_consoles {
+            aliases.append(QString::from(alias));
+            labels.append(QString::from(label));
+        }
+        self.as_mut().rust_mut().console_aliases =
+            info.text_consoles.iter().map(|(a, _)| a.clone()).collect();
+        self.as_mut()
+            .set_text_console_aliases(QStringList::from(&aliases));
+        self.as_mut()
+            .set_text_console_labels(QStringList::from(&labels));
+    }
+
+    /// Poll the domain state once a second on a worker thread and push
+    /// changes to the GUI thread. Drives the Run/Pause/Shut Down enablement
+    /// and auto-connects the console when the guest is started elsewhere
+    /// (e.g. from the manager window), like virt-manager does.
+    fn start_state_poller(self: Pin<&mut Self>) {
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        let qt_thread = self.as_ref().qt_thread();
+        std::thread::spawn(move || {
+            let mut conn: Option<virt::connect::Connect> = None;
+            let mut last: Option<(&'static str, bool)> = None;
+            loop {
+                if conn.is_none() {
+                    conn = virt::connect::Connect::open(Some(&uri)).ok();
+                }
+                let mut current = None;
+                let mut drop_conn = false;
+                if let Some(c) = conn.as_ref() {
+                    match virt::domain::Domain::lookup_by_uuid_string(c, &uuid)
+                        .and_then(|d| d.get_state().map(|(s, _)| (d, s)))
+                    {
+                        Ok((d, s)) => {
+                            let managed = d.has_managed_save(0).unwrap_or(false);
+                            current = Some((state_name(s), managed));
+                        }
+                        Err(_) => drop_conn = true,
+                    }
+                }
+                if drop_conn {
+                    if let Some(mut c) = conn.take() {
+                        let _ = c.close();
+                    }
+                }
+                if current.is_some() && current != last {
+                    let (state, managed) = current.unwrap();
+                    let queued = qt_thread.queue(move |mut qobj| {
+                        qobj.as_mut().apply_vm_state(state, managed);
+                    });
+                    if queued.is_err() {
+                        break; // controller destroyed — window closed
+                    }
+                    last = current;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            if let Some(mut c) = conn {
+                let _ = c.close();
+            }
+        });
+    }
+
+    fn apply_vm_state(mut self: Pin<&mut Self>, state: &str, managed_save: bool) {
+        self.as_mut().set_has_managed_save(managed_save);
+        let prev = self.as_ref().vm_state().to_string();
+        if prev == state {
+            return;
+        }
+        log::info!("VM state {prev} -> {state}");
+        self.as_mut().set_vm_state(QString::from(state));
+
+        let was_active = state_is_active(&prev);
+        let now_active = state_is_active(state);
+        if now_active && !was_active {
+            self.as_mut().refresh_domain_info_async();
+            // "unknown" is the pre-first-poll placeholder: init() already
+            // decided whether to connect, so only react to real transitions.
+            let idle = !*self.as_ref().connected()
+                && !*self.as_ref().connecting()
+                && !*self.as_ref().auth_required();
+            if prev != "unknown" && idle {
+                self.as_mut().begin_connect(500);
+            }
+        } else if !now_active && was_active && !*self.as_ref().connected() {
+            self.as_mut().set_connecting(false);
+            self.as_mut().set_status_text(QString::from("Disconnected"));
+        }
+    }
+
+    /// Wait (on a worker thread) for libvirt to publish the SPICE endpoint,
+    /// then connect on the GUI thread.
+    fn begin_connect(mut self: Pin<&mut Self>, settle_ms: u64) {
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        if uri.is_empty() || uuid.is_empty() {
+            return;
+        }
+        let qt_thread = self.as_ref().qt_thread();
+        self.as_mut().set_connecting(true);
+        self.as_mut()
+            .set_status_text(QString::from("Waiting for SPICE…"));
+        std::thread::spawn(move || {
+            // Even when libvirt already reports a SPICE port, the server may
+            // still be coming up. Give it a short settling delay, then poll
+            // until the endpoint is visible and connect once.
+            std::thread::sleep(std::time::Duration::from_millis(settle_ms));
+            Self::wait_then_connect(qt_thread, &uri, &uuid);
+        });
+    }
+
+    fn wait_then_connect(
+        qt_thread: cxx_qt::CxxQtThread<qobject::ViewerController>,
+        uri: &str,
+        uuid: &str,
+    ) {
+        if let Some((host, port, password)) = wait_for_spice(uri, uuid, 30) {
+            log::info!("SPICE endpoint at {host}:{port} — connecting");
+            let _ = qt_thread.queue(move |mut qobj| {
+                qobj.as_mut().reconnect_spice(&host, port, &password);
+            });
+        } else {
+            log::warn!("SPICE endpoint not found within timeout");
+            let _ = qt_thread.queue(|mut qobj| {
+                qobj.as_mut().set_connecting(false);
+                qobj.as_mut()
+                    .set_status_text(QString::from("No SPICE endpoint"));
+            });
         }
     }
 
@@ -400,10 +781,15 @@ impl qobject::ViewerController {
     ) {
         let uri = self.as_ref().uri.clone();
         let uuid = self.as_ref().uuid.clone();
+        let qt_thread = self.as_ref().qt_thread();
         let name = name.to_string();
         std::thread::spawn(move || {
             if let Err(e) = vm_action(&uri, &uuid, f) {
                 log::error!("VM action {name} failed: {e}");
+                let msg = format!("{name} failed: {e}");
+                let _ = qt_thread.queue(move |mut qobj| {
+                    qobj.as_mut().set_last_error(QString::from(&msg));
+                });
             }
         });
     }
@@ -414,6 +800,9 @@ impl qobject::ViewerController {
         let qt_thread = self.as_ref().qt_thread();
 
         log::info!("action_power_on: uri={uri} uuid={uuid}");
+        self.as_mut().set_last_error(QString::default());
+        self.as_mut().set_auth_required(false);
+        self.as_mut().set_connecting(true);
         self.as_mut()
             .set_status_text(QString::from("Starting VM…"));
 
@@ -428,9 +817,11 @@ impl qobject::ViewerController {
                 }
                 Err(e) => {
                     log::error!("power_on failed: {e}");
-                    let msg = format!("Start failed: {e}");
+                    let msg = format!("Could not start the virtual machine: {e}");
                     let _ = qt_thread.queue(move |mut qobj| {
-                        qobj.as_mut().set_status_text(QString::from(&msg));
+                        qobj.as_mut().set_connecting(false);
+                        qobj.as_mut().set_last_error(QString::from(&msg));
+                        qobj.as_mut().set_status_text(QString::from("Start failed"));
                     });
                     return;
                 }
@@ -439,37 +830,29 @@ impl qobject::ViewerController {
                 qobj.as_mut()
                     .set_status_text(QString::from("Waiting for SPICE…"));
             });
-            if let Some((host, port, password)) = wait_for_spice(&uri, &uuid, 30) {
-                log::info!("VM running, SPICE at {host}:{port} — triggering reconnect");
-                let _ = qt_thread.queue(move |mut qobj| {
-                    qobj.as_mut().reconnect_spice(&host, port, &password);
-                });
-            } else {
-                log::warn!("VM running but SPICE endpoint not found within timeout");
-                let _ = qt_thread.queue(|mut qobj| {
-                    qobj.as_mut()
-                        .set_status_text(QString::from("No SPICE endpoint"));
-                });
-            }
+            Self::wait_then_connect(qt_thread, &uri, &uuid);
         });
     }
 
     pub fn action_pause(self: Pin<&mut Self>) {
-        self.do_vm_action("pause", |d| d.suspend().map(|_| ()));
+        self.do_vm_action("Pause", |d| d.suspend().map(|_| ()));
     }
     pub fn action_resume(self: Pin<&mut Self>) {
-        self.do_vm_action("resume", |d| d.resume().map(|_| ()));
+        self.do_vm_action("Resume", |d| d.resume().map(|_| ()));
     }
     pub fn action_shutdown(self: Pin<&mut Self>) {
-        self.do_vm_action("shutdown", |d| d.shutdown().map(|_| ()));
+        self.do_vm_action("Shut down", |d| d.shutdown().map(|_| ()));
     }
     pub fn action_reboot(self: Pin<&mut Self>) {
-        self.do_vm_action("reboot", |d| d.reboot(0).map(|_| ()));
+        self.do_vm_action("Reboot", |d| d.reboot(0).map(|_| ()));
     }
     pub fn action_force_stop(self: Pin<&mut Self>) {
-        self.do_vm_action("force_stop", |d| d.destroy().map(|_| ()));
+        self.do_vm_action("Force off", |d| d.destroy().map(|_| ()));
     }
 
+    /// Power-cycle: destroy then start. Kept for callers of the old
+    /// "Force Reboot" action; the UI now uses `action_force_reset`, which
+    /// falls back to this when the hypervisor can't reset in place.
     pub fn action_force_reboot(self: Pin<&mut Self>) {
         let uri = self.as_ref().uri.clone();
         let uuid = self.as_ref().uuid.clone();
@@ -478,6 +861,99 @@ impl qobject::ViewerController {
             std::thread::sleep(std::time::Duration::from_millis(400));
             let _ = vm_action(&uri, &uuid, |d| d.create().map(|_| ()));
         });
+    }
+
+    pub fn action_force_reset(self: Pin<&mut Self>) {
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        let qt_thread = self.as_ref().qt_thread();
+        std::thread::spawn(move || {
+            if let Err(e) = vm_action(&uri, &uuid, |d| d.reset().map(|_| ())) {
+                log::warn!("reset failed ({e}); falling back to destroy+create");
+                let _ = vm_action(&uri, &uuid, |d| d.destroy());
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                if let Err(e) = vm_action(&uri, &uuid, |d| d.create().map(|_| ())) {
+                    let msg = format!("Force reset failed: {e}");
+                    let _ = qt_thread.queue(move |mut qobj| {
+                        qobj.as_mut().set_last_error(QString::from(&msg));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn action_save(self: Pin<&mut Self>) {
+        self.do_vm_action("Save", |d| d.managed_save(0).map(|_| ()));
+    }
+
+    pub fn open_in_manager(mut self: Pin<&mut Self>, view: &QString) {
+        let view = view.to_string();
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        let bin = find_manager_binary();
+        log::info!("open_in_manager: {} --show {view}", bin.display());
+        let mut cmd = std::process::Command::new(&bin);
+        cmd.arg("--show").arg(&view);
+        if !uri.is_empty() {
+            cmd.arg("--uri").arg(&uri);
+        }
+        if !uuid.is_empty() {
+            cmd.arg("--uuid").arg(&uuid);
+        }
+        if let Err(e) = cmd.spawn() {
+            let msg = format!("Could not open Krustyvman ({}): {e}", bin.display());
+            log::error!("{msg}");
+            self.as_mut().set_last_error(QString::from(&msg));
+        }
+    }
+
+    pub fn open_text_console(mut self: Pin<&mut Self>, index: i32) {
+        let Some(alias) = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.as_ref().console_aliases.get(i).cloned())
+        else {
+            return;
+        };
+        let Some((term, flag)) = find_terminal() else {
+            self.as_mut().set_last_error(QString::from(
+                "No terminal emulator found. Install Konsole to use text consoles.",
+            ));
+            return;
+        };
+        let uri = self.as_ref().uri.clone();
+        let uuid = self.as_ref().uuid.clone();
+        let mut cmd = std::process::Command::new(&term);
+        cmd.arg(flag)
+            .arg("virsh")
+            .arg("-c")
+            .arg(&uri)
+            .arg("console")
+            .arg(&uuid)
+            .arg("--devname")
+            .arg(&alias);
+        log::info!("open_text_console: {term} {flag} virsh -c {uri} console {uuid} --devname {alias}");
+        if let Err(e) = cmd.spawn() {
+            let msg = format!("Could not open text console with {term}: {e}");
+            self.as_mut().set_last_error(QString::from(&msg));
+        }
+    }
+
+    pub fn submit_password(mut self: Pin<&mut Self>, password: &QString) {
+        let Some((host, port, _)) = self.as_ref().last_endpoint.clone() else {
+            return;
+        };
+        self.as_mut().set_auth_required(false);
+        self.as_mut().reconnect_spice(&host, port, &password.to_string());
+    }
+
+    pub fn reconnect(mut self: Pin<&mut Self>) {
+        self.as_mut().set_last_error(QString::default());
+        self.as_mut().set_auth_required(false);
+        if !self.as_ref().uri.is_empty() && !self.as_ref().uuid.is_empty() {
+            self.as_mut().begin_connect(0);
+        } else if let Some((host, port, pw)) = self.as_ref().last_endpoint.clone() {
+            self.as_mut().reconnect_spice(&host, port, &pw);
+        }
     }
 
     pub fn action_snapshot(self: Pin<&mut Self>) {
@@ -535,7 +1011,9 @@ impl qobject::ViewerController {
     }
 
     pub fn update_guest_resolution(self: Pin<&mut Self>, width: i32, height: i32) {
-        if width <= 0 || height <= 0 {
+        // spice-gtk asserts agent_connected in send_monitor_config; resizes
+        // only travel through spice-vdagent.
+        if width <= 0 || height <= 0 || !*self.as_ref().agent_connected() {
             return;
         }
         if let Some(handle) = &self.as_ref().spice_handle {
@@ -600,6 +1078,10 @@ impl qobject::ViewerController {
         // Drop old session.
         self.as_mut().rust_mut().spice_handle = None;
         self.as_mut().rust_mut().session_generation += 1;
+        self.as_mut().rust_mut().last_endpoint =
+            Some((host.to_string(), port, password.to_string()));
+        self.as_mut().set_connecting(true);
+        self.as_mut().set_auth_required(false);
         let session_generation = self.as_ref().session_generation;
 
         // New session: we don't know the agent state yet, clear it so the
@@ -625,14 +1107,18 @@ impl qobject::ViewerController {
                     return;
                 }
                 qobj.as_mut().set_connected(ready);
+                if ready {
+                    qobj.as_mut().set_connecting(false);
+                    qobj.as_mut().set_last_error(QString::default());
+                }
                 qobj.as_mut().set_status_text(QString::from(
                     if ready { "Connected" } else { "Connecting…" },
                 ));
             });
         });
 
-        let on_disconnect: spice::DisconnectCallback = Arc::new(move || {
-            log::info!("SPICE disconnected");
+        let on_disconnect: spice::DisconnectCallback = Arc::new(move |event| {
+            log::info!("SPICE disconnected (event {event})");
             let _ = qt_thread_disconnect.queue(move |mut qobj| {
                 if qobj.as_ref().session_generation != session_generation {
                     log::debug!(
@@ -642,8 +1128,15 @@ impl qobject::ViewerController {
                     return;
                 }
                 qobj.as_mut().set_connected(false);
+                qobj.as_mut().set_connecting(false);
                 qobj.as_mut().set_agent_connected(false);
-                qobj.as_mut().set_status_text(QString::from("Disconnected"));
+                if event == spice::CHANNEL_ERROR_AUTH {
+                    qobj.as_mut().set_auth_required(true);
+                    qobj.as_mut()
+                        .set_status_text(QString::from("Authentication required"));
+                } else {
+                    qobj.as_mut().set_status_text(QString::from("Disconnected"));
+                }
             });
         });
 
@@ -723,5 +1216,51 @@ impl qobject::ViewerController {
         } else if nx < 0 {
             click(7, -nx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_consoles_from_live_xml() {
+        let xml = r#"<domain><devices>
+            <serial type='pty'><source path='/dev/pts/3'/><target type='isa-serial' port='0'/><alias name='serial0'/></serial>
+            <serial type='file'><source path='/tmp/log'/><alias name='serial1'/></serial>
+            <console type='pty' tty='/dev/pts/3'><target type='serial' port='0'/><alias name='serial0'/></console>
+            <console type='pty'><target type='virtio' port='1'/><alias name='console1'/></console>
+        </devices></domain>"#;
+        let consoles = parse_text_consoles(xml);
+        assert_eq!(
+            consoles,
+            vec![
+                ("serial0".to_string(), "Serial 1".to_string()),
+                ("console1".to_string(), "Text Console 2 (virtio)".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn inactive_xml_has_no_openable_consoles() {
+        // Without a running guest libvirt assigns no aliases.
+        let xml = "<serial type='pty'><target port='0'/></serial>";
+        assert!(parse_text_consoles(xml).is_empty());
+    }
+
+    #[test]
+    fn hypervisor_labels() {
+        assert_eq!(hypervisor_label("qemu:///system"), "QEMU/KVM");
+        assert_eq!(hypervisor_label("qemu:///session"), "QEMU/KVM User session");
+        assert_eq!(hypervisor_label("qemu+ssh://root@box/system"), "QEMU/KVM: root@box");
+    }
+
+    #[test]
+    fn state_names() {
+        assert_eq!(state_name(1), "running");
+        assert_eq!(state_name(3), "paused");
+        assert_eq!(state_name(5), "shutoff");
+        assert!(state_is_active("paused"));
+        assert!(!state_is_active("shutoff"));
     }
 }

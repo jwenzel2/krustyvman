@@ -50,8 +50,14 @@ static CURRENT_SESSION: AtomicPtr<SessionState> = AtomicPtr::new(ptr::null_mut()
 /// Callback for input channel readiness.
 pub type InputReadyCallback = Arc<dyn Fn(bool) + Send + Sync>;
 
-/// Callback for channel-closed / disconnection events.
-pub type DisconnectCallback = Arc<dyn Fn() + Send + Sync>;
+/// Callback for channel-closed / disconnection events. The argument is the
+/// raw `SpiceChannelEvent` code (12 = closed, 20.. = errors; see
+/// [`CHANNEL_ERROR_AUTH`]) so the UI can tell an auth rejection apart from
+/// the guest simply going away.
+pub type DisconnectCallback = Arc<dyn Fn(i32) + Send + Sync>;
+
+/// `SPICE_CHANNEL_ERROR_AUTH` — the server rejected our ticket/password.
+pub const CHANNEL_ERROR_AUTH: i32 = 23;
 
 /// Callback fired when the guest's spice-vdagent connect / disconnects.
 /// The boolean reflects the `agent-connected` property on the main channel.
@@ -582,13 +588,7 @@ unsafe extern "C" fn on_channel_new(
             ptr::null_mut(),
             0,
         );
-        // spice_session_connect is supposed to start the main channel
-        // coroutine, but if init() fires during QML load (before the Qt
-        // event loop is pumping GLib idle sources), the scheduled work never
-        // runs. Call spice_channel_connect explicitly to force the coroutine
-        // to start — it's idempotent if already queued.
-        let ok = spice_channel_connect(channel);
-        log::info!("SPICE: spice_channel_connect(main) -> {ok}");
+        // spice_session_connect starts the main channel after channel-new returns.
     } else if g_type_check_instance_is_a(channel as Gpointer, inputs_t) != 0 {
         log::info!("SPICE: inputs channel");
         spice_channel_connect(channel);
@@ -636,7 +636,7 @@ unsafe extern "C" fn on_main_channel_event(
             state.agent_connected = false;
             (state.on_agent_state)(false);
         }
-        (state.on_disconnect)();
+        (state.on_disconnect)(event);
     }
 }
 
