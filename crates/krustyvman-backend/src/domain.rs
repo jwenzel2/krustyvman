@@ -180,11 +180,11 @@ pub fn launch_console(uri: &str, uuid: &str) -> Result<(), AppError> {
             let viewer = find_viewer_binary();
             eprintln!("krustyvman: launching viewer binary {}", viewer.display());
             log::debug!("Launching SPICE viewer: {}", viewer.display());
-            let name = get_domain_name(uri, uuid)?;
+            // No --title: the viewer derives "<name> on <hypervisor>" from
+            // libvirt itself, like virt-manager's console window.
             let mut cmd = std::process::Command::new(&viewer);
             cmd.arg("--uri").arg(uri)
-                .arg("--uuid").arg(uuid)
-                .arg("--title").arg(format!("{name} — SPICE Console"));
+                .arg("--uuid").arg(uuid);
             if let Some(port) = g.port.filter(|p| *p > 0) {
                 // Resolve the host: treat 0.0.0.0 and empty as localhost.
                 let host = g

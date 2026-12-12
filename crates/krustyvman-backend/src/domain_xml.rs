@@ -67,12 +67,44 @@ pub fn extract_interface_targets(xml: &str) -> Vec<String> {
     targets
 }
 
+/// Escape text for use inside XML attribute values or element text.
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// True for libosinfo ids of Microsoft Windows (e.g.
+/// "http://microsoft.com/win/11"), which need virt-manager's Windows
+/// defaults: no in-box virtio drivers, Hyper-V enlightenments, local-time RTC.
+fn is_windows_variant(os_variant_id: Option<&str>) -> bool {
+    os_variant_id.is_some_and(|id| id.contains("microsoft.com/win"))
+}
+
+/// Number of pcie-root-port controllers virt-manager adds on q35 so devices
+/// can be hot-plugged later (virt-install's default of 14 ports).
+const PCIE_ROOT_PORTS: u32 = 14;
+
+/// Build the domain XML for a new VM.
+///
+/// Mirrors what virt-manager / virt-install produce for a q35 KVM guest with
+/// SPICE graphics, so new VMs get the same working defaults: the SPICE agent
+/// and QEMU guest agent channels on a virtio-serial controller, two SPICE
+/// USB redirection channels, a qemu-xhci USB controller with a tablet, ICH9
+/// sound with SPICE audio, a virtio RNG, memory balloon, serial console,
+/// pcie root ports for hot-plug, and virt-manager's clock/PM/feature
+/// settings. Windows guests get SATA disks, QXL video, Hyper-V
+/// enlightenments and a local-time clock, as virt-manager does.
 pub fn generate_domain_xml(params: &NewVmParams, disk_path: &str) -> String {
     let memory_kib = params.memory_mib * 1024;
+    let windows = is_windows_variant(params.os_variant_id.as_deref());
 
     let metadata_xml = match &params.os_variant_id {
         Some(id) => format!(
-            "\n  <metadata>\n    <libosinfo:libosinfo xmlns:libosinfo=\"http://libosinfo.org/xmlns/libvirt/domain/1.0\">\n      <libosinfo:os id=\"{id}\"/>\n    </libosinfo:libosinfo>\n  </metadata>"
+            "\n  <metadata>\n    <libosinfo:libosinfo xmlns:libosinfo=\"http://libosinfo.org/xmlns/libvirt/domain/1.0\">\n      <libosinfo:os id=\"{}\"/>\n    </libosinfo:libosinfo>\n  </metadata>",
+            xml_escape(id)
         ),
         None => String::new(),
     };
@@ -82,69 +114,122 @@ pub fn generate_domain_xml(params: &NewVmParams, disk_path: &str) -> String {
         FirmwareType::Bios => "<os>",
     };
 
+    // virt-manager boots the installer first, then the disk.
+    let boot_xml = if params.iso_path.is_some() {
+        "    <boot dev=\"cdrom\"/>\n    <boot dev=\"hd\"/>\n"
+    } else {
+        "    <boot dev=\"hd\"/>\n"
+    };
+
     let smm_feature = match params.firmware {
         FirmwareType::Efi => "\n    <smm state=\"on\"/>",
         FirmwareType::Bios => "",
     };
+    let hyperv_features = if windows {
+        "\n    <hyperv mode=\"custom\">\n      <relaxed state=\"on\"/>\n      <vapic state=\"on\"/>\n      <spinlocks state=\"on\" retries=\"8191\"/>\n      <vpindex state=\"on\"/>\n      <runtime state=\"on\"/>\n      <synic state=\"on\"/>\n      <stimer state=\"on\"/>\n      <frequencies state=\"on\"/>\n      <tlbflush state=\"on\"/>\n      <ipi state=\"on\"/>\n      <avic state=\"on\"/>\n    </hyperv>"
+    } else {
+        ""
+    };
+
+    let clock_xml = if windows {
+        "  <clock offset=\"localtime\">\n    <timer name=\"rtc\" tickpolicy=\"catchup\"/>\n    <timer name=\"pit\" tickpolicy=\"delay\"/>\n    <timer name=\"hpet\" present=\"no\"/>\n    <timer name=\"hypervclock\" present=\"yes\"/>\n  </clock>"
+    } else {
+        "  <clock offset=\"utc\">\n    <timer name=\"rtc\" tickpolicy=\"catchup\"/>\n    <timer name=\"pit\" tickpolicy=\"delay\"/>\n    <timer name=\"hpet\" present=\"no\"/>\n  </clock>"
+    };
+
+    // Windows has no in-box virtio-blk driver; virt-manager uses SATA there.
+    let (disk_dev, disk_bus) = if windows { ("sda", "sata") } else { ("vda", "virtio") };
+    let cdrom_dev = if windows { "sdb" } else { "sda" };
 
     let net = &params.network;
     let (iface_type, source_elem) = match net.source_type {
         NetworkSourceType::VirtualNetwork => (
             "network",
-            format!(r#"<source network="{}"/>"#, net.source_value),
+            format!(r#"<source network="{}"/>"#, xml_escape(&net.source_value)),
         ),
         NetworkSourceType::Bridge => (
             "bridge",
-            format!(r#"<source bridge="{}"/>"#, net.source_value),
+            format!(r#"<source bridge="{}"/>"#, xml_escape(&net.source_value)),
         ),
         NetworkSourceType::Macvtap => (
             "direct",
-            format!(r#"<source dev="{}" mode="vepa"/>"#, net.source_value),
+            format!(r#"<source dev="{}" mode="vepa"/>"#, xml_escape(&net.source_value)),
         ),
         NetworkSourceType::Vdpa => (
             "vdpa",
-            format!(r#"<source dev="{}"/>"#, net.source_value),
+            format!(r#"<source dev="{}"/>"#, xml_escape(&net.source_value)),
         ),
     };
     let iface_xml = format!(
-        "    <interface type=\"{iface_type}\">\n      {source_elem}\n      <model type=\"{model}\"/>\n    </interface>",
+        "    <interface type=\"{iface_type}\">\n      {source_elem}\n      <model type=\"{model}\"/>\n    </interface>\n",
         model = net.model.as_str(),
     );
 
     let tpm_xml = match params.tpm_model {
         Some(model) => format!(
-            "\n    <tpm model=\"{}\"><backend type=\"emulated\" version=\"2.0\"/></tpm>",
+            "    <tpm model=\"{}\">\n      <backend type=\"emulator\" version=\"2.0\"/>\n    </tpm>\n",
             model.as_str()
         ),
         None => String::new(),
     };
 
-    let xml = format!(
+    let cdrom_xml = match params.iso_path {
+        Some(ref iso) => format!(
+            "    <disk type=\"file\" device=\"cdrom\">\n      <driver name=\"qemu\" type=\"raw\"/>\n      <source file=\"{}\"/>\n      <target dev=\"{cdrom_dev}\" bus=\"sata\"/>\n      <readonly/>\n    </disk>\n",
+            xml_escape(iso)
+        ),
+        None => String::new(),
+    };
+
+    let mut root_ports = String::from("    <controller type=\"pci\" model=\"pcie-root\"/>\n");
+    for _ in 0..PCIE_ROOT_PORTS {
+        root_ports.push_str("    <controller type=\"pci\" model=\"pcie-root-port\"/>\n");
+    }
+
+    // virtio-gpu has no in-box Windows driver; virt-manager picks QXL there.
+    let video_model = if windows { "qxl" } else { "virtio" };
+
+    format!(
         r#"<domain type="kvm">
   <name>{name}</name>{metadata_xml}
   <memory unit="KiB">{memory_kib}</memory>
+  <currentMemory unit="KiB">{memory_kib}</currentMemory>
   <vcpu placement="static">{vcpus}</vcpu>
   {os_tag}
     <type arch="x86_64" machine="q35">hvm</type>
-    <boot dev="hd"/>
-{cdrom_boot}  </os>
+{boot_xml}  </os>
   <features>
     <acpi/>
-    <apic/>{smm_feature}
+    <apic/>{hyperv_features}
+    <vmport state="off"/>{smm_feature}
   </features>
-  <cpu mode="host-passthrough"/>
+  <cpu mode="host-passthrough" check="none" migratable="on"/>
+{clock_xml}
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+  <pm>
+    <suspend-to-mem enabled="no"/>
+    <suspend-to-disk enabled="no"/>
+  </pm>
   <devices>
     <emulator>/usr/bin/qemu-system-x86_64</emulator>
     <disk type="file" device="disk">
-      <driver name="qemu" type="{disk_format}"/>
+      <driver name="qemu" type="{disk_format}" discard="unmap"/>
       <source file="{disk_path}"/>
-      <target dev="vda" bus="virtio"/>
+      <target dev="{disk_dev}" bus="{disk_bus}"/>
     </disk>
-{cdrom_device}{iface_xml}{tpm_xml}
-    <graphics type="spice" autoport="yes"/>
-    <video>
-      <model type="virtio"/>
-    </video>
+{cdrom_xml}    <controller type="usb" model="qemu-xhci" ports="15"/>
+    <controller type="sata" index="0"/>
+{root_ports}    <controller type="virtio-serial" index="0"/>
+{iface_xml}    <serial type="pty">
+      <target type="isa-serial" port="0">
+        <model name="isa-serial"/>
+      </target>
+    </serial>
+    <console type="pty">
+      <target type="serial" port="0"/>
+    </console>
     <channel type="unix">
       <target type="virtio" name="org.qemu.guest_agent.0"/>
     </channel>
@@ -152,34 +237,30 @@ pub fn generate_domain_xml(params: &NewVmParams, disk_path: &str) -> String {
       <target type="virtio" name="com.redhat.spice.0"/>
     </channel>
     <input type="tablet" bus="usb"/>
-    <console type="pty"/>
+    <input type="mouse" bus="ps2"/>
+    <input type="keyboard" bus="ps2"/>
+{tpm_xml}    <graphics type="spice" autoport="yes">
+      <listen type="address"/>
+      <image compression="off"/>
+    </graphics>
+    <sound model="ich9"/>
+    <audio id="1" type="spice"/>
+    <video>
+      <model type="{video_model}" heads="1" primary="yes"/>
+    </video>
+    <redirdev bus="usb" type="spicevmc"/>
+    <redirdev bus="usb" type="spicevmc"/>
+    <memballoon model="virtio"/>
+    <rng model="virtio">
+      <backend model="random">/dev/urandom</backend>
+    </rng>
   </devices>
 </domain>"#,
-        name = params.name,
-        metadata_xml = metadata_xml,
-        memory_kib = memory_kib,
+        name = xml_escape(&params.name),
         vcpus = params.vcpus,
-        os_tag = os_tag,
-        smm_feature = smm_feature,
         disk_format = params.disk_format.as_str(),
-        disk_path = disk_path,
-        iface_xml = iface_xml,
-        tpm_xml = tpm_xml,
-        cdrom_boot = if params.iso_path.is_some() {
-            "    <boot dev=\"cdrom\"/>\n"
-        } else {
-            ""
-        },
-        cdrom_device = if let Some(ref iso) = params.iso_path {
-            format!(
-                "    <disk type=\"file\" device=\"cdrom\">\n      <driver name=\"qemu\" type=\"raw\"/>\n      <source file=\"{iso}\"/>\n      <target dev=\"sda\" bus=\"sata\"/>\n      <readonly/>\n    </disk>\n"
-            )
-        } else {
-            String::new()
-        },
-    );
-
-    xml
+        disk_path = xml_escape(disk_path),
+    )
 }
 
 pub fn create_vm(uri: &str, params: &NewVmParams) -> Result<(), AppError> {
@@ -2689,7 +2770,7 @@ pub fn modify_tpm(xml: &str, tpm_model: TpmModel) -> Result<String, AppError> {
                 if name == "devices" {
                     if tpm_model != TpmModel::None {
                         result.push_str(&format!(
-                            r#"<tpm model="{}"><backend type="emulated" version="2.0"/></tpm>"#,
+                            r#"<tpm model="{}"><backend type="emulator" version="2.0"/></tpm>"#,
                             tpm_model.as_str()
                         ));
                     }
@@ -4623,4 +4704,70 @@ fn rewrite_interface_source(
     }
 
     result
+}
+
+#[cfg(test)]
+mod new_vm_template_tests {
+    use super::*;
+
+    fn params(os: Option<&str>) -> NewVmParams {
+        NewVmParams {
+            name: "test & vm".into(),
+            vcpus: 2,
+            memory_mib: 4096,
+            disk_size_gib: 20,
+            disk_format: DiskFormat::Qcow2,
+            iso_path: Some("/isos/install.iso".into()),
+            firmware: FirmwareType::Efi,
+            network: NewVmNetworkConfig::default(),
+            tpm_model: Some(TpmModel::Crb),
+            os_variant_id: os.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn linux_guest_matches_virt_manager_defaults() {
+        let xml = generate_domain_xml(&params(Some("http://almalinux.org/almalinux/10")), "/img/a.qcow2");
+        for needle in [
+            r#"<channel type="spicevmc">"#,
+            r#"name="com.redhat.spice.0""#,
+            r#"name="org.qemu.guest_agent.0""#,
+            r#"<controller type="virtio-serial""#,
+            r#"<redirdev bus="usb" type="spicevmc"/>"#,
+            r#"<rng model="virtio">"#,
+            r#"<sound model="ich9"/>"#,
+            r#"<controller type="usb" model="qemu-xhci""#,
+            r#"<input type="tablet" bus="usb"/>"#,
+            r#"<target dev="vda" bus="virtio"/>"#,
+            r#"<model type="virtio" heads="1" primary="yes"/>"#,
+            r#"<timer name="hpet" present="no"/>"#,
+            "<name>test &amp; vm</name>",
+        ] {
+            assert!(xml.contains(needle), "missing {needle}");
+        }
+        assert_eq!(xml.matches("<redirdev").count(), 2);
+        assert_eq!(xml.matches(r#"model="pcie-root-port""#).count(), 14);
+        assert!(!xml.contains("hyperv"));
+    }
+
+    #[test]
+    fn windows_guest_gets_windows_defaults() {
+        let xml = generate_domain_xml(&params(Some("http://microsoft.com/win/11")), "/img/w.qcow2");
+        assert!(xml.contains(r#"<target dev="sda" bus="sata"/>"#));
+        assert!(xml.contains(r#"<target dev="sdb" bus="sata"/>"#));
+        assert!(xml.contains(r#"<clock offset="localtime">"#));
+        assert!(xml.contains("<hyperv mode=\"custom\">"));
+        assert!(xml.contains(r#"<model type="qxl" heads="1" primary="yes"/>"#));
+    }
+
+    /// Writes both templates for schema validation with virt-xml-validate
+    /// when KRUSTYVMAN_DUMP_XML names a directory.
+    #[test]
+    fn dump_templates_for_schema_check() {
+        let Ok(dir) = std::env::var("KRUSTYVMAN_DUMP_XML") else { return };
+        let linux = generate_domain_xml(&params(Some("http://almalinux.org/almalinux/10")), "/img/a.qcow2");
+        let win = generate_domain_xml(&params(Some("http://microsoft.com/win/11")), "/img/w.qcow2");
+        std::fs::write(format!("{dir}/linux.xml"), linux).unwrap();
+        std::fs::write(format!("{dir}/windows.xml"), win).unwrap();
+    }
 }
