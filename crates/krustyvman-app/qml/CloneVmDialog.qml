@@ -66,7 +66,7 @@ Kirigami.Dialog {
                 ? "Each disk will be copied with qemu-img convert. Uses more space but is fully independent of the source."
                 : "Linked clone: new qcow2 overlays reference the source disks as backing stores. Fast and space-efficient, but the source must not be deleted or modified."
             wrapMode: Text.WordWrap
-            opacity: 0.7
+            color: Kirigami.Theme.disabledTextColor
             Layout.fillWidth: true
         }
 

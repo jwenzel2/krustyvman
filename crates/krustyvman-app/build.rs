@@ -26,6 +26,7 @@ fn main() {
             uri: "io.github.krustyvman.Krustyvman",
             rust_files: &[
                 "src/bridge/app_controller.rs",
+                "src/bridge/app_instance.rs",
                 "src/bridge/backup_controller.rs",
                 "src/bridge/convert_controller.rs",
                 "src/bridge/storage_controller.rs",

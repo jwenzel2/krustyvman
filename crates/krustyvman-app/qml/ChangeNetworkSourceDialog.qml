@@ -44,7 +44,7 @@ Kirigami.Dialog {
         Label {
             text: "NIC: " + (root.mac.length > 0 ? root.mac : "(no MAC)")
             font.family: "monospace"
-            opacity: 0.7
+            color: Kirigami.Theme.disabledTextColor
             Layout.fillWidth: true
         }
 

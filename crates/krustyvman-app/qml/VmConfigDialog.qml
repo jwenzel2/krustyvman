@@ -55,7 +55,7 @@ Kirigami.Dialog {
         Label {
             text: "Changes apply to the persistent domain definition. A running VM must be restarted for them to take effect."
             wrapMode: Text.WordWrap
-            opacity: 0.7
+            color: Kirigami.Theme.disabledTextColor
             Layout.fillWidth: true
         }
 

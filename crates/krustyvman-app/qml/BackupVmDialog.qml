@@ -85,7 +85,7 @@ Kirigami.Dialog {
 
         Label {
             text: BackupController.statusMessage
-            opacity: 0.7
+            color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.WordWrap
             visible: BackupController.statusMessage.length > 0
             Layout.fillWidth: true

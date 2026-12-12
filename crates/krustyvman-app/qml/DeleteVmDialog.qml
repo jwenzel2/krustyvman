@@ -46,7 +46,7 @@ Kirigami.Dialog {
             visible: storageCheck.checked
             text: "All non-cdrom disk volumes attached to this VM will be removed from their storage pools."
             wrapMode: Text.WordWrap
-            opacity: 0.7
+            color: Kirigami.Theme.disabledTextColor
             Layout.fillWidth: true
         }
 

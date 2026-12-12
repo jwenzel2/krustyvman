@@ -71,7 +71,7 @@ Kirigami.Page {
         TextArea {
             id: editor
             font.family: "monospace"
-            font.pixelSize: Kirigami.Units.gridUnit * 0.85
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
             wrapMode: TextEdit.NoWrap
             selectByMouse: true
             textFormat: TextEdit.PlainText

@@ -150,16 +150,16 @@ Kirigami.Dialog {
                         Label {
                             text: index < Volumes.paths.length ? Volumes.paths[index] : ""
                             width: parent.width
-                            opacity: 0.6
-                            font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                            color: Kirigami.Theme.disabledTextColor
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
                             font.family: "monospace"
                             elide: Text.ElideMiddle
                         }
                         Label {
                             text: index < Volumes.subtitles.length ? Volumes.subtitles[index] : ""
                             width: parent.width
-                            opacity: 0.5
-                            font.pixelSize: Kirigami.Units.gridUnit * 0.75
+                            color: Kirigami.Theme.disabledTextColor
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
                             elide: Text.ElideRight
                         }
                     }

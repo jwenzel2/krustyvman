@@ -97,15 +97,15 @@ Kirigami.ScrollablePage {
                                 Label {
                                     visible: isCurrent
                                     text: "current"
-                                    opacity: 0.6
-                                    font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                                    color: Kirigami.Theme.disabledTextColor
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 }
                             }
 
                             Label {
                                 visible: snapDescription.length > 0
                                 text: snapDescription
-                                opacity: 0.7
+                                color: Kirigami.Theme.disabledTextColor
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                             }
@@ -115,15 +115,15 @@ Kirigami.ScrollablePage {
                             spacing: 0
                             Label {
                                 text: snapState
-                                opacity: 0.6
-                                font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                                color: Kirigami.Theme.disabledTextColor
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 Layout.alignment: Qt.AlignRight
                             }
                             Label {
                                 text: "epoch " + snapCreation
-                                opacity: 0.5
+                                color: Kirigami.Theme.disabledTextColor
                                 font.family: "monospace"
-                                font.pixelSize: Kirigami.Units.gridUnit * 0.7
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 Layout.alignment: Qt.AlignRight
                             }
                         }

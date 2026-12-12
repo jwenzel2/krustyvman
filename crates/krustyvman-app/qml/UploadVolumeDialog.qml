@@ -134,8 +134,8 @@ Kirigami.Dialog {
         Label {
             text: "Tip: end the volume name with .qcow2 to create a qcow2 volume, otherwise it will be raw."
             wrapMode: Text.WordWrap
-            opacity: 0.6
-            font.pixelSize: Kirigami.Units.gridUnit * 0.8
+            color: Kirigami.Theme.disabledTextColor
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
             Layout.fillWidth: true
         }
 
@@ -156,14 +156,14 @@ Kirigami.Dialog {
 
                 Label {
                     text: StorageController.statusMessage
-                    opacity: 0.7
+                    color: Kirigami.Theme.disabledTextColor
                     elide: Text.ElideMiddle
                     Layout.fillWidth: true
                 }
 
                 Label {
                     text: Math.round(StorageController.progress * 100) + "%"
-                    opacity: 0.7
+                    color: Kirigami.Theme.disabledTextColor
                 }
             }
         }

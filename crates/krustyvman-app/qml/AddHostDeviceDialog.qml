@@ -83,8 +83,8 @@ Kirigami.Dialog {
                             }
                             Label {
                                 text: HostDevices.pciSubtitles[index]
-                                opacity: 0.6
-                                font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                                color: Kirigami.Theme.disabledTextColor
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }
@@ -117,8 +117,8 @@ Kirigami.Dialog {
                             }
                             Label {
                                 text: HostDevices.usbSubtitles[index]
-                                opacity: 0.6
-                                font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                                color: Kirigami.Theme.disabledTextColor
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }

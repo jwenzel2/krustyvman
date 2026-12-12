@@ -172,9 +172,9 @@ Kirigami.Dialog {
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 text: ConvertController.diskBuses[index] + "  " + ConvertController.diskPaths[index]
                 font.family: "monospace"
-                font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
                 elide: Text.ElideMiddle
-                opacity: 0.75
+                color: Kirigami.Theme.disabledTextColor
             }
         }
 
@@ -193,8 +193,8 @@ Kirigami.Dialog {
                     const macPart = mac.length > 0 ? mac : "(auto)";
                     return macPart + "  " + ConvertController.nicTypes[index] + " / " + ConvertController.nicAdapters[index];
                 }
-                font.pixelSize: Kirigami.Units.gridUnit * 0.8
-                opacity: 0.75
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                color: Kirigami.Theme.disabledTextColor
             }
         }
 
@@ -293,7 +293,7 @@ Kirigami.Dialog {
 
                 Label {
                     text: Math.round(ConvertController.progress * 100) + "%"
-                    opacity: 0.7
+                    color: Kirigami.Theme.disabledTextColor
                 }
             }
 

@@ -135,13 +135,13 @@ Kirigami.ScrollablePage {
                                 text: netSubtitle
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                opacity: 0.72
+                                color: Kirigami.Theme.disabledTextColor
                             }
 
                             Label {
                                 text: netUuid
                                 font.family: "monospace"
-                                opacity: 0.5
+                                color: Kirigami.Theme.disabledTextColor
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
                             }

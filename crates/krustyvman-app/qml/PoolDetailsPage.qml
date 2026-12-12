@@ -214,7 +214,7 @@ Kirigami.ScrollablePage {
         Label {
             text: StorageController.statusMessage
             visible: StorageController.statusMessage.length > 0
-            opacity: 0.7
+            color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
@@ -240,7 +240,7 @@ Kirigami.ScrollablePage {
         Label {
             visible: !isActive
             text: "Pool is inactive — start it to view volumes."
-            opacity: 0.6
+            color: Kirigami.Theme.disabledTextColor
         }
 
         Repeater {
@@ -263,21 +263,21 @@ Kirigami.ScrollablePage {
                         }
                         Label {
                             text: Volumes.kinds[index]
-                            opacity: 0.6
-                            font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                            color: Kirigami.Theme.disabledTextColor
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
                         }
                     }
                     Label {
                         text: Volumes.subtitles[index]
-                        opacity: 0.75
+                        color: Kirigami.Theme.disabledTextColor
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
                     Label {
                         text: Volumes.paths[index]
-                        opacity: 0.7
+                        color: Kirigami.Theme.disabledTextColor
                         font.family: "monospace"
-                        font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
                         Layout.fillWidth: true
                         elide: Text.ElideMiddle
                     }

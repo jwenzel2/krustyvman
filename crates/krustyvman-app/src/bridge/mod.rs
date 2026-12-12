@@ -5,6 +5,7 @@
 // can pick up its generated moc + qmltyperegistrar code.
 
 pub mod app_controller;
+pub mod app_instance;
 pub mod backup_controller;
 pub mod convert_controller;
 pub mod storage_controller;

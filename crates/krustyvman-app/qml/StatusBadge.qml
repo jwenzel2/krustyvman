@@ -1,9 +1,15 @@
+// Lifecycle/state indicator in the KDE idiom: a small coloured dot plus
+// text in the matching semantic colour (like Plasma System Monitor or
+// Discover), rather than a web-style pill. With tone "muted" it renders as
+// plain secondary text, which is how the compact tag usages (bus/type,
+// driver) read.
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-Rectangle {
+Item {
     id: root
 
     property string text: ""
@@ -25,19 +31,27 @@ Rectangle {
         }
     }
 
-    radius: height / 2
-    color: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, compact ? 0.18 : 0.14)
-    border.width: 1
-    border.color: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, compact ? 0.32 : 0.24)
-    implicitHeight: compact ? Kirigami.Units.gridUnit * 1.5 : Kirigami.Units.gridUnit * 1.8
-    implicitWidth: badgeLabel.implicitWidth + Kirigami.Units.gridUnit * (compact ? 1.1 : 1.5)
+    implicitWidth: row.implicitWidth
+    implicitHeight: row.implicitHeight
 
-    Label {
-        id: badgeLabel
-        anchors.centerIn: parent
-        text: root.text
-        color: root.accentColor
-        font.bold: true
-        font.pixelSize: compact ? Kirigami.Units.gridUnit * 0.72 : Kirigami.Units.gridUnit * 0.8
+    RowLayout {
+        id: row
+        anchors.fill: parent
+        spacing: Kirigami.Units.smallSpacing
+
+        Rectangle {
+            visible: root.tone !== "muted"
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: Math.round(Kirigami.Units.gridUnit * 0.5)
+            implicitHeight: implicitWidth
+            radius: width / 2
+            color: root.accentColor
+        }
+
+        Label {
+            text: root.text
+            color: root.tone === "muted" ? Kirigami.Theme.disabledTextColor : root.accentColor
+            font: root.compact ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont
+        }
     }
 }

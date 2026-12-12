@@ -29,15 +29,57 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // Entry points used when the console viewer hands over "Clone…" /
+    // "Delete…" (see Main.qml handleActivation).
+    function openCloneDialog() { cloneVmDialog.open(); }
+    function openDeleteDialog() { deleteVmDialog.open(); }
+
     actions: [
         Kirigami.Action {
-            text: "Reload"
-            icon.name: "view-refresh"
-            onTriggered: VmDetails.loadFromUuid(AppController.currentUri, VmDetails.uuid)
+            text: "Power On"
+            icon.name: "system-shutdown"
+            visible: root.isShutoff || root.vmState.length === 0
+            enabled: root.isShutoff
+            onTriggered: AppController.startVm(VmDetails.uuid)
+        },
+        Kirigami.Action {
+            text: (root.isPaused || root.isSuspended) ? "Resume" : "Pause"
+            icon.name: (root.isPaused || root.isSuspended) ? "media-playback-start" : "media-playback-pause"
+            visible: !root.isShutoff && root.vmState.length > 0
+            enabled: root.isRunning || root.isPaused || root.isSuspended
+            onTriggered: {
+                if (root.isSuspended) {
+                    AppController.wakeVm(VmDetails.uuid);
+                } else if (root.isPaused) {
+                    AppController.resumeVm(VmDetails.uuid);
+                } else {
+                    AppController.pauseVm(VmDetails.uuid);
+                }
+            }
+        },
+        Kirigami.Action {
+            text: "Shut Down"
+            icon.name: "media-playback-stop"
+            visible: !root.isShutoff && root.vmState.length > 0
+            enabled: root.isRunning
+            onTriggered: AppController.shutdownVm(VmDetails.uuid)
+        },
+        Kirigami.Action {
+            text: "Force Off"
+            icon.name: "process-stop"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: root.isRunning || root.isPaused || root.isSuspended
+            onTriggered: AppController.forceStopVm(VmDetails.uuid)
+        },
+        Kirigami.Action {
+            text: "Console"
+            icon.name: "video-display"
+            enabled: root.isRunning
+            onTriggered: AppController.launchConsole(VmDetails.uuid)
         },
         Kirigami.Action {
             text: "Snapshots"
-            icon.name: "camera-photo"
+            icon.name: "view-list-details"
             enabled: VmDetails.uuid.length > 0
             onTriggered: {
                 Snapshots.loadFor(AppController.currentUri, VmDetails.uuid);
@@ -59,14 +101,21 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
-            text: "Configure"
+            text: "Configure…"
             icon.name: "configure"
             enabled: VmDetails.uuid.length > 0
             onTriggered: vmConfigDialog.open()
         },
         Kirigami.Action {
+            text: "Reload"
+            icon.name: "view-refresh"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: VmDetails.loadFromUuid(AppController.currentUri, VmDetails.uuid)
+        },
+        Kirigami.Action {
             text: "Edit XML"
             icon.name: "text-xml"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: VmDetails.uuid.length > 0
             onTriggered: {
                 VmDetails.loadXml(AppController.currentUri, VmDetails.uuid);
@@ -74,26 +123,30 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
-            text: "Back up"
+            text: "Back Up…"
             icon.name: "document-save-as"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: VmDetails.uuid.length > 0 && !BackupController.running
             onTriggered: backupVmDialog.open()
         },
         Kirigami.Action {
-            text: "Rename"
+            text: "Rename…"
             icon.name: "edit-rename"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: VmDetails.uuid.length > 0 && isShutoff
             onTriggered: renameVmDialog.open()
         },
         Kirigami.Action {
-            text: "Clone"
+            text: "Clone…"
             icon.name: "edit-copy"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: VmDetails.uuid.length > 0 && isShutoff
             onTriggered: cloneVmDialog.open()
         },
         Kirigami.Action {
-            text: "Delete"
+            text: "Delete…"
             icon.name: "edit-delete"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: VmDetails.uuid.length > 0
             onTriggered: deleteVmDialog.open()
         }
@@ -110,13 +163,12 @@ Kirigami.ScrollablePage {
     AddHostDeviceDialog { id: addHostDeviceDialog }
 
     // --- Boot order editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: bootOrderDialog
-        title: "Edit Boot Order"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 420)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Boot Order"
+        preferredWidth: Kirigami.Units.gridUnit * 22
+        padding: 0
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         property var devices: []
         onOpened: {
             devices = [];
@@ -148,30 +200,51 @@ Kirigami.ScrollablePage {
             VmDetails.applyBootOrder(AppController.currentUri, keys.join(","));
         }
         ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            Label { text: "Toggle and reorder boot devices:"; opacity: 0.7 }
+            spacing: 0
+            Label {
+                text: "Enable boot devices and arrange them in priority order."
+                color: Kirigami.Theme.disabledTextColor
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.margins: Kirigami.Units.largeSpacing
+            }
+            Kirigami.Separator { Layout.fillWidth: true }
             ListView {
                 id: bootListView
                 Layout.fillWidth: true
-                Layout.preferredHeight: 180
-                clip: true
+                Layout.preferredHeight: contentHeight
+                interactive: false
                 model: ListModel { id: bootDeviceModel }
-                delegate: RowLayout {
+                delegate: ItemDelegate {
                     width: bootListView.width
-                    spacing: 8
-                    CheckBox {
-                        checked: model.enabled
-                        onToggled: bootDeviceModel.setProperty(index, "enabled", checked)
-                    }
-                    Label { text: model.label; Layout.fillWidth: true }
-                    Button {
-                        text: "\u25B2"; enabled: index > 0; flat: true
-                        onClicked: bootDeviceModel.move(index, index - 1, 1)
-                    }
-                    Button {
-                        text: "\u25BC"; enabled: index < bootDeviceModel.count - 1; flat: true
-                        onClicked: bootDeviceModel.move(index, index + 1, 1)
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        CheckBox {
+                            checked: model.enabled
+                            onToggled: bootDeviceModel.setProperty(index, "enabled", checked)
+                        }
+                        Kirigami.Icon {
+                            source: model.key === "hd" ? "drive-harddisk"
+                                : model.key === "cdrom" ? "media-optical"
+                                : model.key === "network" ? "network-wired" : "media-floppy"
+                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                            implicitHeight: implicitWidth
+                        }
+                        Label { text: model.label; Layout.fillWidth: true }
+                        ToolButton {
+                            icon.name: "arrow-up"
+                            text: "Move Up"
+                            display: AbstractButton.IconOnly
+                            enabled: index > 0
+                            onClicked: bootDeviceModel.move(index, index - 1, 1)
+                        }
+                        ToolButton {
+                            icon.name: "arrow-down"
+                            text: "Move Down"
+                            display: AbstractButton.IconOnly
+                            enabled: index < bootDeviceModel.count - 1
+                            onClicked: bootDeviceModel.move(index, index + 1, 1)
+                        }
                     }
                 }
             }
@@ -179,21 +252,17 @@ Kirigami.ScrollablePage {
     }
 
     // --- Firmware editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: firmwareDialog
-        title: "Change Firmware"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Firmware"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onOpened: fwCombo.currentIndex = VmDetails.firmware === "UEFI" ? 1 : 0
         onAccepted: VmDetails.applyFirmware(AppController.currentUri, fwCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Firmware type:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: fwCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Firmware type:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "BIOS", value: "bios" },
@@ -204,21 +273,17 @@ Kirigami.ScrollablePage {
     }
 
     // --- Graphics editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: graphicsDialog
-        title: "Change Graphics"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Graphics"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onOpened: gfxCombo.currentIndex = ["SPICE", "VNC", "None"].indexOf(VmDetails.graphicsType) >= 0 ? ["SPICE", "VNC", "None"].indexOf(VmDetails.graphicsType) : 2
         onAccepted: VmDetails.setGraphics(AppController.currentUri, gfxCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Graphics type:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: gfxCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Graphics type:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "SPICE", value: "spice" },
@@ -230,24 +295,20 @@ Kirigami.ScrollablePage {
     }
 
     // --- Video editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: videoDialog
-        title: "Change Video"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Video"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onOpened: {
             const models = ["Virtio","QXL","VGA","Bochs","Ramfb","None"];
             vidCombo.currentIndex = Math.max(0, models.indexOf(VmDetails.videoModel));
         }
         onAccepted: VmDetails.setVideo(AppController.currentUri, vidCombo.currentValue, vid3d.checked)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Video model:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: vidCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Video model:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "Virtio", value: "virtio" },
@@ -258,29 +319,29 @@ Kirigami.ScrollablePage {
                     { text: "None", value: "none" }
                 ]
             }
-            CheckBox { id: vid3d; text: "3D acceleration"; checked: VmDetails.videoDetails.indexOf("3D") >= 0 }
+            CheckBox {
+                id: vid3d
+                text: "3D acceleration"
+                checked: VmDetails.videoDetails.indexOf("3D") >= 0
+            }
         }
     }
 
     // --- Sound editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: soundDialog
-        title: "Change Sound"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Sound"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onOpened: {
             const models = ["ICH9","ICH6","AC97","USB","None"];
             sndCombo.currentIndex = Math.max(0, models.indexOf(VmDetails.soundModel));
         }
         onAccepted: VmDetails.setSound(AppController.currentUri, sndCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Sound device:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: sndCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Sound device:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "ICH9", value: "ich9" },
@@ -294,24 +355,20 @@ Kirigami.ScrollablePage {
     }
 
     // --- TPM editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: tpmDialog
-        title: "Change TPM"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "TPM"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onOpened: {
             const models = ["CRB","TIS","None"];
             tpmCombo.currentIndex = Math.max(0, models.indexOf(VmDetails.tpmModel));
         }
         onAccepted: VmDetails.setTpm(AppController.currentUri, tpmCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "TPM model:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: tpmCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "TPM model:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "CRB (recommended)", value: "tpm-crb" },
@@ -323,20 +380,16 @@ Kirigami.ScrollablePage {
     }
 
     // --- Watchdog editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: watchdogDialog
-        title: "Change Watchdog"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Watchdog"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.setWatchdog(AppController.currentUri, wdModelCombo.currentValue, wdActionCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Model:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: wdModelCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Model:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "i6300esb", value: "i6300esb" },
@@ -345,10 +398,9 @@ Kirigami.ScrollablePage {
                     { text: "None (remove)", value: "none" }
                 ]
             }
-            Label { text: "Action on timeout:" }
             ComboBox {
                 id: wdActionCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Action on timeout:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "Reset", value: "reset" },
@@ -362,20 +414,16 @@ Kirigami.ScrollablePage {
     }
 
     // --- RNG editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: rngDialog
-        title: "Change RNG"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Random Number Generator"
+        preferredWidth: Kirigami.Units.gridUnit * 22
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.setRng(AppController.currentUri, rngCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Random number source:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: rngCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Random number source:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "/dev/urandom (recommended)", value: "/dev/urandom" },
@@ -387,20 +435,16 @@ Kirigami.ScrollablePage {
     }
 
     // --- Memballoon editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: memballoonDialog
-        title: "Change Memory Balloon"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "Memory Balloon"
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.applyMemballoon(AppController.currentUri, mbCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            Label { text: "Memory balloon model:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: mbCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Balloon model:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "VirtIO", value: "virtio" },
@@ -411,60 +455,72 @@ Kirigami.ScrollablePage {
     }
 
     // --- Add filesystem dialog ---
-    Dialog {
+    Kirigami.Dialog {
         id: addFsDialog
         title: "Add Shared Folder"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 480)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        preferredWidth: Kirigami.Units.gridUnit * 26
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.addFilesystem(AppController.currentUri, fsDriverCombo.currentValue, fsSourceField.text, fsTargetField.text)
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            Label { text: "Driver:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: fsDriverCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Driver:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "virtiofs", value: "virtiofs" },
                     { text: "9p", value: "9p" }
                 ]
             }
-            Label { text: "Host source directory:" }
-            TextField { id: fsSourceField; Layout.fillWidth: true; placeholderText: "/path/on/host" }
-            Label { text: "Guest mount tag:" }
-            TextField { id: fsTargetField; Layout.fillWidth: true; placeholderText: "shared" }
+            RowLayout {
+                Kirigami.FormData.label: "Host source directory:"
+                TextField {
+                    id: fsSourceField
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 12
+                    placeholderText: "/path/on/host"
+                }
+                Button {
+                    icon.name: "document-open-folder"
+                    text: "Browse…"
+                    display: AbstractButton.IconOnly
+                    onClicked: fsFolderPicker.open()
+                    ToolTip.text: text
+                    ToolTip.visible: hovered
+                }
+            }
+            TextField {
+                id: fsTargetField
+                Kirigami.FormData.label: "Guest mount tag:"
+                placeholderText: "shared"
+            }
+        }
+        FolderDialog {
+            id: fsFolderPicker
+            title: "Select Shared Folder"
+            onAccepted: fsSourceField.text = decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))
         }
     }
 
     // --- Add channel dialog ---
-    Dialog {
+    Kirigami.Dialog {
         id: addChannelDialog
         title: "Add Channel"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 420)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        preferredWidth: Kirigami.Units.gridUnit * 22
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.addChannel(AppController.currentUri, chTypeCombo.currentValue, chTargetCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            Label { text: "Channel type:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: chTypeCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Channel type:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "spicevmc", value: "spicevmc" },
                     { text: "unix", value: "unix" }
                 ]
             }
-            Label { text: "Target:" }
             ComboBox {
                 id: chTargetCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Target:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "SPICE Agent", value: "com.redhat.spice.0" },
@@ -475,48 +531,37 @@ Kirigami.ScrollablePage {
     }
 
     // --- Add input device dialog ---
-    Dialog {
+    Kirigami.Dialog {
         id: addInputDialog
         title: "Add Input Device"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 360)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.addInput(AppController.currentUri, inputTypeCombo.currentValue, inputBusCombo.currentValue)
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            Label { text: "Type:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: inputTypeCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Type:"
                 model: ["tablet", "mouse", "keyboard"]
             }
-            Label { text: "Bus:" }
             ComboBox {
                 id: inputBusCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Bus:"
                 model: ["usb", "virtio", "ps2"]
             }
         }
     }
 
     // --- Add controller dialog ---
-    Dialog {
+    Kirigami.Dialog {
         id: addControllerDialog
         title: "Add Controller"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 420)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        preferredWidth: Kirigami.Units.gridUnit * 22
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: VmDetails.addController(AppController.currentUri, ctrlTypeCombo.currentValue, ctrlModelField.text)
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            Label { text: "Type:" }
+        Kirigami.FormLayout {
             ComboBox {
                 id: ctrlTypeCombo
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Type:"
                 textRole: "text"; valueRole: "value"
                 model: [
                     { text: "USB", value: "usb" },
@@ -524,8 +569,11 @@ Kirigami.ScrollablePage {
                     { text: "VirtIO Serial", value: "virtio-serial" }
                 ]
             }
-            Label { text: "Model (optional):" }
-            TextField { id: ctrlModelField; Layout.fillWidth: true; placeholderText: "e.g. qemu-xhci" }
+            TextField {
+                id: ctrlModelField
+                Kirigami.FormData.label: "Model (optional):"
+                placeholderText: "e.g. qemu-xhci"
+            }
         }
     }
 
@@ -533,22 +581,20 @@ Kirigami.ScrollablePage {
     FileDialog {
         id: cdromFilePicker
         property string targetDev: ""
-        title: "Select ISO image"
+        title: "Select ISO Image"
         nameFilters: ["ISO images (*.iso)", "All files (*)"]
         onAccepted: {
-            const path = selectedFile.toString().replace(/^file:\/\//, "");
+            const path = decodeURIComponent(selectedFile.toString().replace(/^file:\/\//, ""));
             VmDetails.changeCdromMedia(AppController.currentUri, targetDev, path);
         }
     }
 
     // --- CPU Pinning editor ---
-    Dialog {
+    Kirigami.Dialog {
         id: cpuPinDialog
-        title: "Edit CPU Pinning"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 60, 480)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        title: "CPU Pinning"
+        preferredWidth: Kirigami.Units.gridUnit * 26
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onOpened: {
             let lines = [];
             for (let i = 0; i < VmDetails.pinVcpus.length; ++i)
@@ -560,24 +606,30 @@ Kirigami.ScrollablePage {
             const pairs = pinField.text.trim().split("\n").filter(s => s.length > 0).join(";");
             VmDetails.setCpuPinning(AppController.currentUri, pairs, emuPinField.text.trim());
         }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
-            Label { text: "vCPU pinning (one per line, format: vcpu:cpuset):" }
+        Kirigami.FormLayout {
             TextArea {
                 id: pinField
-                Layout.fillWidth: true
-                Layout.preferredHeight: 120
+                Kirigami.FormData.label: "vCPU pinning:"
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 6
                 placeholderText: "0:0-1\n1:2-3"
                 font.family: "monospace"
             }
-            Label { text: "Emulator thread pinning (cpuset):" }
+            Label {
+                text: "One per line, as vcpu:cpuset."
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
             TextField {
                 id: emuPinField
-                Layout.fillWidth: true
+                Kirigami.FormData.label: "Emulator threads:"
                 placeholderText: "0-3"
             }
-            Label { text: "Leave empty to remove all pinning."; opacity: 0.62 }
+            Label {
+                text: "Leave both empty to remove all pinning."
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
         }
     }
 
@@ -593,150 +645,88 @@ Kirigami.ScrollablePage {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
 
-        Rectangle {
+        // Overview header: identity on the left, key figures as cards.
+        RowLayout {
             Layout.fillWidth: true
-            radius: Kirigami.Units.largeSpacing
-            color: Qt.rgba(
-                Kirigami.Theme.highlightColor.r,
-                Kirigami.Theme.highlightColor.g,
-                Kirigami.Theme.highlightColor.b,
-                0.08
-            )
-            border.width: 1
-            border.color: Qt.rgba(
-                Kirigami.Theme.highlightColor.r,
-                Kirigami.Theme.highlightColor.g,
-                Kirigami.Theme.highlightColor.b,
-                0.22
-            )
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.Icon {
+                source: "computer"
+                implicitWidth: Kirigami.Units.iconSizes.huge
+                implicitHeight: implicitWidth
+                Layout.alignment: Qt.AlignTop
+            }
 
             ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: Kirigami.Units.largeSpacing
-                spacing: Kirigami.Units.largeSpacing
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
 
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Kirigami.Units.largeSpacing
 
-                    ColumnLayout {
+                    Kirigami.Heading {
+                        level: 1
+                        text: VmDetails.name
+                        elide: Text.ElideRight
+                        Layout.maximumWidth: implicitWidth
                         Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Kirigami.Units.smallSpacing
-
-                            Kirigami.Heading {
-                                level: 1
-                                text: VmDetails.name
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                            }
-
-                            StatusBadge {
-                                text: vmState.length > 0 ? vmState : "Unknown"
-                                tone: root.stateTone(vmState)
-                            }
-                        }
-
-                        Label {
-                            text: VmDetails.osType + " guest on " + VmDetails.arch + " with " + VmDetails.firmware + " firmware"
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            opacity: 0.78
-                        }
-
-                        Label {
-                            text: VmDetails.uuid
-                            font.family: "monospace"
-                            opacity: 0.58
-                            Layout.fillWidth: true
-                            elide: Text.ElideMiddle
-                        }
                     }
 
-                    Flow {
-                        Layout.alignment: Qt.AlignTop
-                        spacing: Kirigami.Units.smallSpacing
-
-                        Button {
-                            text: "Start"
-                            icon.name: "media-playback-start"
-                            enabled: isShutoff
-                            onClicked: AppController.startVm(VmDetails.uuid)
-                        }
-
-                        Button {
-                            text: (isPaused || isSuspended) ? "Resume" : "Pause"
-                            icon.name: (isPaused || isSuspended) ? "media-playback-start" : "media-playback-pause"
-                            enabled: isRunning || isPaused || isSuspended
-                            onClicked: {
-                                if (isSuspended) {
-                                    AppController.wakeVm(VmDetails.uuid);
-                                } else if (isPaused) {
-                                    AppController.resumeVm(VmDetails.uuid);
-                                } else {
-                                    AppController.pauseVm(VmDetails.uuid);
-                                }
-                            }
-                        }
-
-                        Button {
-                            text: "Shutdown"
-                            icon.name: "system-shutdown"
-                            enabled: isRunning
-                            onClicked: AppController.shutdownVm(VmDetails.uuid)
-                        }
-
-                        Button {
-                            text: "Console"
-                            icon.name: "video-display"
-                            enabled: isRunning
-                            onClicked: AppController.launchConsole(VmDetails.uuid)
-                        }
-
-                        Button {
-                            text: "Force off"
-                            icon.name: "process-stop"
-                            enabled: isRunning || isPaused || isSuspended
-                            onClicked: AppController.forceStopVm(VmDetails.uuid)
-                        }
+                    StatusBadge {
+                        text: vmState.length > 0 ? vmState : "Unknown"
+                        tone: root.stateTone(vmState)
                     }
+
+                    Item { Layout.fillWidth: true }
                 }
 
-                Flow {
+                Label {
+                    text: VmDetails.osType + " guest on " + VmDetails.arch + " with " + VmDetails.firmware + " firmware"
                     Layout.fillWidth: true
-                    spacing: Kirigami.Units.largeSpacing
-
-                    MetricTile {
-                        title: "vCPUs"
-                        value: VmDetails.vcpus.toString()
-                        detail: VmDetails.cpuMode + (VmDetails.cpuModel.length > 0 ? " / " + VmDetails.cpuModel : "")
-                        iconName: "cpu"
-                    }
-
-                    MetricTile {
-                        title: "Memory"
-                        value: (VmDetails.memoryKib / 1024).toFixed(0) + " MiB"
-                        detail: "Assigned guest RAM"
-                        iconName: "memory"
-                    }
-
-                    MetricTile {
-                        title: "Disks"
-                        value: VmDetails.diskTargets.length.toString()
-                        detail: VmDetails.diskTargets.length > 0 ? VmDetails.diskTargets.join(" | ") : "No storage attached"
-                        iconName: "drive-harddisk"
-                    }
-
-                    MetricTile {
-                        title: "NICs"
-                        value: VmDetails.netMacs.length.toString()
-                        detail: VmDetails.netSources.length > 0 ? VmDetails.netSources.join(" | ") : "No network interfaces"
-                        iconName: "network-wired"
-                    }
+                    wrapMode: Text.WordWrap
                 }
+
+                Kirigami.SelectableLabel {
+                    text: VmDetails.uuid
+                    font.family: "monospace"
+                    color: Kirigami.Theme.disabledTextColor
+                    Layout.fillWidth: true
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            MetricTile {
+                title: "vCPUs"
+                value: VmDetails.vcpus.toString()
+                detail: VmDetails.cpuMode + (VmDetails.cpuModel.length > 0 ? " / " + VmDetails.cpuModel : "")
+                iconName: "cpu"
+            }
+
+            MetricTile {
+                title: "Memory"
+                value: (VmDetails.memoryKib / 1024).toFixed(0) + " MiB"
+                detail: "Assigned guest RAM"
+                iconName: "memory"
+            }
+
+            MetricTile {
+                title: "Disks"
+                value: VmDetails.diskTargets.length.toString()
+                detail: VmDetails.diskTargets.length > 0 ? VmDetails.diskTargets.join(" | ") : "No storage attached"
+                iconName: "drive-harddisk"
+            }
+
+            MetricTile {
+                title: "NICs"
+                value: VmDetails.netMacs.length.toString()
+                detail: VmDetails.netSources.length > 0 ? VmDetails.netSources.join(" | ") : "No network interfaces"
+                iconName: "network-wired"
             }
         }
 
@@ -759,29 +749,14 @@ Kirigami.ScrollablePage {
             ]
 
             content: [
-                GridLayout {
-                    columns: width > Kirigami.Units.gridUnit * 40 ? 2 : 1
-                    columnSpacing: Kirigami.Units.largeSpacing
-                    rowSpacing: Kirigami.Units.smallSpacing
+                Kirigami.FormLayout {
                     Layout.fillWidth: true
-
-                    Label { text: "Operating System"; opacity: 0.62 }
-                    Label { text: VmDetails.osName.length > 0 ? VmDetails.osName : (VmDetails.osType + " / " + VmDetails.arch) }
-
-                    Label { text: "Firmware"; opacity: 0.62 }
-                    Label { text: VmDetails.firmware }
-
-                    Label { text: "OS type"; opacity: 0.62 }
-                    Label { text: VmDetails.osType + " / " + VmDetails.arch }
-
-                    Label { text: "CPU mode"; opacity: 0.62 }
-                    Label { text: VmDetails.cpuMode + (VmDetails.cpuModel.length > 0 ? " (" + VmDetails.cpuModel + ")" : "") }
-
-                    Label { text: "vCPUs"; opacity: 0.62 }
-                    Label { text: VmDetails.vcpus }
-
-                    Label { text: "Memory"; opacity: 0.62 }
-                    Label { text: (VmDetails.memoryKib / 1024).toFixed(0) + " MiB" }
+                    Label { Kirigami.FormData.label: "Operating System:"; text: VmDetails.osName.length > 0 ? VmDetails.osName : (VmDetails.osType + " / " + VmDetails.arch) }
+                    Label { Kirigami.FormData.label: "Firmware:"; text: VmDetails.firmware }
+                    Label { Kirigami.FormData.label: "OS type:"; text: VmDetails.osType + " / " + VmDetails.arch }
+                    Label { Kirigami.FormData.label: "CPU mode:"; text: VmDetails.cpuMode + (VmDetails.cpuModel.length > 0 ? " (" + VmDetails.cpuModel + ")" : "") }
+                    Label { Kirigami.FormData.label: "vCPUs:"; text: VmDetails.vcpus }
+                    Label { Kirigami.FormData.label: "Memory:"; text: (VmDetails.memoryKib / 1024).toFixed(0) + " MiB" }
                 }
             ]
         }
@@ -813,7 +788,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.bootOrder.length === 0
                     text: "No boot order defined"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -842,14 +817,10 @@ Kirigami.ScrollablePage {
             ]
 
             content: [
-                GridLayout {
-                    columns: width > Kirigami.Units.gridUnit * 40 ? 2 : 1
-                    columnSpacing: Kirigami.Units.largeSpacing
-                    rowSpacing: Kirigami.Units.smallSpacing
+                Kirigami.FormLayout {
                     Layout.fillWidth: true
-
-                    Label { text: "Graphics"; opacity: 0.62 }
                     Label {
+                        Kirigami.FormData.label: "Graphics:"
                         text: {
                             if (VmDetails.graphicsType.length === 0) return "None";
                             let s = VmDetails.graphicsType;
@@ -860,9 +831,8 @@ Kirigami.ScrollablePage {
                             return s;
                         }
                     }
-
-                    Label { text: "Video"; opacity: 0.62 }
                     Label {
+                        Kirigami.FormData.label: "Video:"
                         text: {
                             if (VmDetails.videoModel.length === 0) return "None";
                             let s = VmDetails.videoModel;
@@ -871,9 +841,7 @@ Kirigami.ScrollablePage {
                             return s;
                         }
                     }
-
-                    Label { text: "Sound"; opacity: 0.62 }
-                    Label { text: VmDetails.soundModel.length > 0 ? VmDetails.soundModel : "None" }
+                    Label { Kirigami.FormData.label: "Sound:"; text: VmDetails.soundModel.length > 0 ? VmDetails.soundModel : "None" }
                 }
             ]
         }
@@ -892,24 +860,17 @@ Kirigami.ScrollablePage {
             ]
 
             content: [
-                GridLayout {
-                    visible: VmDetails.tpmModel.length > 0
-                    columns: width > Kirigami.Units.gridUnit * 40 ? 2 : 1
-                    columnSpacing: Kirigami.Units.largeSpacing
-                    rowSpacing: Kirigami.Units.smallSpacing
+                Kirigami.FormLayout {
                     Layout.fillWidth: true
-
-                    Label { text: "Model"; opacity: 0.62 }
-                    Label { text: VmDetails.tpmModel }
-
-                    Label { text: "Version"; opacity: 0.62 }
-                    Label { text: VmDetails.tpmVersion }
+                    visible: VmDetails.tpmModel.length > 0
+                    Label { Kirigami.FormData.label: "Model:"; text: VmDetails.tpmModel }
+                    Label { Kirigami.FormData.label: "Version:"; text: VmDetails.tpmVersion }
                 },
 
                 Label {
                     visible: VmDetails.tpmModel.length === 0
                     text: "No TPM configured"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -931,30 +892,11 @@ Kirigami.ScrollablePage {
                 Repeater {
                     model: VmDetails.diskTargets.length
 
-                    delegate: Rectangle {
+                    delegate: ColumnLayout {
                         required property int index
                         readonly property string diskTarget: VmDetails.diskTargets[index]
+                        id: diskContent
                         Layout.fillWidth: true
-                        implicitHeight: diskContent.implicitHeight + Kirigami.Units.largeSpacing * 2
-                        radius: Kirigami.Units.largeSpacing
-                        color: Qt.rgba(
-                            Kirigami.Theme.backgroundColor.r,
-                            Kirigami.Theme.backgroundColor.g,
-                            Kirigami.Theme.backgroundColor.b,
-                            0.7
-                        )
-                        border.width: 1
-                        border.color: Qt.rgba(
-                            Kirigami.Theme.textColor.r,
-                            Kirigami.Theme.textColor.g,
-                            Kirigami.Theme.textColor.b,
-                            0.08
-                        )
-
-                        ColumnLayout {
-                            id: diskContent
-                            anchors.fill: parent
-                            anchors.margins: Kirigami.Units.largeSpacing
                             spacing: Kirigami.Units.smallSpacing
 
                             RowLayout {
@@ -1004,16 +946,15 @@ Kirigami.ScrollablePage {
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
                                 font.family: "monospace"
-                                opacity: 0.72
+                                color: Kirigami.Theme.disabledTextColor
                             }
-                        }
                     }
                 },
 
                 Label {
                     visible: VmDetails.diskTargets.length === 0
                     text: "No disks attached"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1040,30 +981,11 @@ Kirigami.ScrollablePage {
                 Repeater {
                     model: VmDetails.netMacs.length
 
-                    delegate: Rectangle {
+                    delegate: ColumnLayout {
                         required property int index
                         readonly property string nicMac: VmDetails.netMacs[index]
+                        id: nicContent
                         Layout.fillWidth: true
-                        implicitHeight: nicContent.implicitHeight + Kirigami.Units.largeSpacing * 2
-                        radius: Kirigami.Units.largeSpacing
-                        color: Qt.rgba(
-                            Kirigami.Theme.backgroundColor.r,
-                            Kirigami.Theme.backgroundColor.g,
-                            Kirigami.Theme.backgroundColor.b,
-                            0.7
-                        )
-                        border.width: 1
-                        border.color: Qt.rgba(
-                            Kirigami.Theme.textColor.r,
-                            Kirigami.Theme.textColor.g,
-                            Kirigami.Theme.textColor.b,
-                            0.08
-                        )
-
-                        ColumnLayout {
-                            id: nicContent
-                            anchors.fill: parent
-                            anchors.margins: Kirigami.Units.largeSpacing
                             spacing: Kirigami.Units.smallSpacing
 
                             RowLayout {
@@ -1107,16 +1029,15 @@ Kirigami.ScrollablePage {
                                 text: VmDetails.netSources[index]
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
-                                opacity: 0.72
+                                color: Kirigami.Theme.disabledTextColor
                             }
-                        }
                     }
                 },
 
                 Label {
                     visible: VmDetails.netMacs.length === 0
                     text: "No network interfaces attached"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1158,7 +1079,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.hostdevNames.length === 0
                     text: "No host devices attached"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1197,7 +1118,7 @@ Kirigami.ScrollablePage {
                             Label {
                                 text: VmDetails.fsSources[index]
                                 font.family: "monospace"
-                                opacity: 0.72
+                                color: Kirigami.Theme.disabledTextColor
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
                             }
@@ -1219,7 +1140,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.fsSources.length === 0
                     text: "No shared folders configured"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1256,7 +1177,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.pinVcpus.length === 0 && VmDetails.emulatorpin.length === 0
                     text: "No CPU pinning configured"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1283,7 +1204,7 @@ Kirigami.ScrollablePage {
 
                         Label {
                             text: VmDetails.serialDetails[index]
-                            opacity: 0.62
+                            color: Kirigami.Theme.disabledTextColor
                         }
                     }
                 },
@@ -1291,7 +1212,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.serialNames.length === 0
                     text: "No serial ports configured"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1325,7 +1246,7 @@ Kirigami.ScrollablePage {
 
                         Label {
                             text: VmDetails.channelDetails[index]
-                            opacity: 0.62
+                            color: Kirigami.Theme.disabledTextColor
                         }
 
                         // Derive target_name from channelNames for removal.
@@ -1350,7 +1271,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.channelNames.length === 0
                     text: "No channels configured"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1382,7 +1303,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.inputNames.length === 0
                     text: "No input devices configured"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1414,7 +1335,7 @@ Kirigami.ScrollablePage {
                 Label {
                     visible: VmDetails.controllerNames.length === 0
                     text: "No controllers"
-                    opacity: 0.62
+                    color: Kirigami.Theme.disabledTextColor
                 }
             ]
         }
@@ -1443,20 +1364,11 @@ Kirigami.ScrollablePage {
             ]
 
             content: [
-                GridLayout {
-                    columns: width > Kirigami.Units.gridUnit * 40 ? 2 : 1
-                    columnSpacing: Kirigami.Units.largeSpacing
-                    rowSpacing: Kirigami.Units.smallSpacing
+                Kirigami.FormLayout {
                     Layout.fillWidth: true
-
-                    Label { text: "RNG"; opacity: 0.62 }
-                    Label { text: VmDetails.rngBackend.length > 0 ? VmDetails.rngBackend : "None" }
-
-                    Label { text: "Watchdog"; opacity: 0.62 }
-                    Label { text: VmDetails.watchdogModel.length > 0 ? VmDetails.watchdogModel + " (" + VmDetails.watchdogAction + ")" : "None" }
-
-                    Label { text: "Memory balloon"; opacity: 0.62 }
-                    Label { text: VmDetails.memballoon.length > 0 ? VmDetails.memballoon : "None" }
+                    Label { Kirigami.FormData.label: "RNG:"; text: VmDetails.rngBackend.length > 0 ? VmDetails.rngBackend : "None" }
+                    Label { Kirigami.FormData.label: "Watchdog:"; text: VmDetails.watchdogModel.length > 0 ? VmDetails.watchdogModel + " (" + VmDetails.watchdogAction + ")" : "None" }
+                    Label { Kirigami.FormData.label: "Memory balloon:"; text: VmDetails.memballoon.length > 0 ? VmDetails.memballoon : "None" }
                 }
             ]
         }

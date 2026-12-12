@@ -242,17 +242,6 @@ Kirigami.Dialog {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         anchors.centerIn: parent
 
-        background: Rectangle {
-            radius: Kirigami.Units.largeSpacing
-            color: Kirigami.Theme.backgroundColor
-            border.width: 1
-            border.color: Qt.rgba(
-                Kirigami.Theme.textColor.r,
-                Kirigami.Theme.textColor.g,
-                Kirigami.Theme.textColor.b,
-                0.14
-            )
-        }
 
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.largeSpacing
@@ -348,8 +337,8 @@ Kirigami.Dialog {
                             Label {
                                 text: index < Volumes.paths.length ? Volumes.paths[index] : ""
                                 width: parent.width
-                                opacity: 0.6
-                                font.pixelSize: Kirigami.Units.gridUnit * 0.8
+                                color: Kirigami.Theme.disabledTextColor
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 font.family: "monospace"
                                 elide: Text.ElideMiddle
                             }
@@ -357,8 +346,8 @@ Kirigami.Dialog {
                             Label {
                                 text: index < Volumes.subtitles.length ? Volumes.subtitles[index] : ""
                                 width: parent.width
-                                opacity: 0.5
-                                font.pixelSize: Kirigami.Units.gridUnit * 0.75
+                                color: Kirigami.Theme.disabledTextColor
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 elide: Text.ElideRight
                             }
                         }

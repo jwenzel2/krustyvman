@@ -37,27 +37,9 @@ Kirigami.ScrollablePage {
             explanation: "Connection: " + AppController.currentUri
         }
 
-        Rectangle {
+        ColumnLayout {
             visible: HostInfo.loaded
             Layout.fillWidth: true
-            radius: Kirigami.Units.largeSpacing
-            color: Qt.rgba(
-                Kirigami.Theme.highlightColor.r,
-                Kirigami.Theme.highlightColor.g,
-                Kirigami.Theme.highlightColor.b,
-                0.08
-            )
-            border.width: 1
-            border.color: Qt.rgba(
-                Kirigami.Theme.highlightColor.r,
-                Kirigami.Theme.highlightColor.g,
-                Kirigami.Theme.highlightColor.b,
-                0.22
-            )
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: Kirigami.Units.largeSpacing
                 spacing: Kirigami.Units.largeSpacing
 
                 RowLayout {
@@ -77,7 +59,7 @@ Kirigami.ScrollablePage {
                         Label {
                             text: HostInfo.uri
                             font.family: "monospace"
-                            opacity: 0.68
+                            color: Kirigami.Theme.disabledTextColor
                             Layout.fillWidth: true
                             wrapMode: Text.WrapAnywhere
                         }
@@ -121,7 +103,6 @@ Kirigami.ScrollablePage {
                         iconName: "memory"
                     }
                 }
-            }
         }
 
         SectionPanel {
@@ -132,29 +113,14 @@ Kirigami.ScrollablePage {
             iconName: "cpu"
 
             content: [
-                GridLayout {
-                    columns: width > Kirigami.Units.gridUnit * 40 ? 2 : 1
-                    columnSpacing: Kirigami.Units.largeSpacing
-                    rowSpacing: Kirigami.Units.smallSpacing
+                Kirigami.FormLayout {
                     Layout.fillWidth: true
-
-                    Label { text: "Model"; opacity: 0.62 }
-                    Label { text: HostInfo.cpuModel }
-
-                    Label { text: "Cores"; opacity: 0.62 }
-                    Label { text: HostInfo.cpuCores }
-
-                    Label { text: "Threads"; opacity: 0.62 }
-                    Label { text: HostInfo.cpuThreads }
-
-                    Label { text: "Sockets"; opacity: 0.62 }
-                    Label { text: HostInfo.cpuSockets }
-
-                    Label { text: "NUMA nodes"; opacity: 0.62 }
-                    Label { text: HostInfo.cpuNodes }
-
-                    Label { text: "Frequency"; opacity: 0.62 }
-                    Label { text: HostInfo.cpuMhz + " MHz" }
+                    Label { Kirigami.FormData.label: "Model:"; text: HostInfo.cpuModel }
+                    Label { Kirigami.FormData.label: "Cores:"; text: HostInfo.cpuCores }
+                    Label { Kirigami.FormData.label: "Threads:"; text: HostInfo.cpuThreads }
+                    Label { Kirigami.FormData.label: "Sockets:"; text: HostInfo.cpuSockets }
+                    Label { Kirigami.FormData.label: "NUMA nodes:"; text: HostInfo.cpuNodes }
+                    Label { Kirigami.FormData.label: "Frequency:"; text: HostInfo.cpuMhz + " MHz" }
                 }
             ]
         }
